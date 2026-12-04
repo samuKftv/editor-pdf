@@ -163,3 +163,86 @@ def test_typing_in_inline_editors(app, tmp_path):
     assert QPoint is not None
     tab.model.set_modified(False)
     w.close()
+
+
+def _drag(app, view, a, b, steps=6):
+    """Arrastra con el botón izquierdo entre dos puntos del visor (coordenadas del viewport)."""
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtTest import QTest
+    a, b = QPointF(a), QPointF(b)
+    QTest.mousePress(view.viewport(), Qt.LeftButton, Qt.NoModifier, a.toPoint())
+    for i in range(1, steps + 1):
+        pt = QPointF(a.x() + (b.x() - a.x()) * i / steps, a.y() + (b.y() - a.y()) * i / steps)
+        app.sendEvent(view.viewport(), QMouseEvent(QEvent.MouseMove, pt, QPointF(view.viewport().mapToGlobal(pt.toPoint())),
+                                                   Qt.NoButton, Qt.LeftButton, Qt.NoModifier))
+    QTest.mouseRelease(view.viewport(), Qt.LeftButton, Qt.NoModifier, b.toPoint())
+    app.processEvents()
+
+
+def test_edit_paragraph_keeps_size_and_moves(app, tmp_path):
+    """Escribir mucho texto no reduce la letra y el párrafo se puede mover y ensanchar."""
+    from PySide6.QtCore import QPointF, Qt
+    from editorpdf.mainwindow import MainWindow
+    d = fitz.open()
+    p = d.new_page()
+    p.insert_text((72, 100), "Título", fontsize=24, fontname="helv")
+    p.insert_textbox(fitz.Rect(72, 140, 400, 220), "Párrafo de prueba con letra de once puntos.",
+                     fontsize=11, fontname="helv")
+    path = str(tmp_path / "mover.pdf")
+    d.save(path)
+    w = MainWindow()
+    w.resize(1200, 900)
+    w.show()
+    assert w.open_file(path)
+    app.processEvents()
+    tab = w.current_tab()
+    view = tab.view
+
+    def sizes():
+        pg = tab.model.doc.load_page(0)
+        return sorted({round(s["size"], 1) for b in pg.get_text("dict")["blocks"]
+                       for ln in b["lines"] for s in ln["spans"]})
+
+    def blocks():
+        pg = tab.model.doc.load_page(0)
+        return [fitz.Rect(b["bbox"]) for b in pg.get_text("dict")["blocks"]]
+
+    w.set_tool("edittext")
+    # borrar todo el título y escribir un texto mucho más largo: sigue a 24 pt
+    _click_pdf(app, view, 0, 90, 92)
+    _type(app, view, (Qt.Key_A, Qt.ControlModifier), Qt.Key_Delete, "Un titulo bastante mas largo que antes")
+    _type(app, view, (Qt.Key_Return, Qt.ControlModifier))
+    # añadir varias frases al párrafo: sigue a 11 pt aunque ocupe más líneas
+    _click_pdf(app, view, 0, 100, 150)
+    _type(app, view, (Qt.Key_End, Qt.ControlModifier),
+          " Mas texto anadido al final para que ocupe varias lineas." * 4,
+          (Qt.Key_Return, Qt.ControlModifier))
+    assert sizes() == [11.0, 24.0]
+    assert "anadido al final" in tab.model.doc.load_page(0).get_text(flags=0)
+
+    # mover el párrafo arrastrándolo directamente
+    para = [b for b in blocks() if b.y0 > 120][0]
+    a = view.local_to_viewport(0, view.pdf_point_to_local(0, fitz.Point(para.x0 + 20, para.y0 + 6)))
+    _drag(app, view, a, a + QPointF(0, 300))
+    moved = [b for b in blocks() if b.y0 > 120][0]
+    assert moved.y0 > para.y0 + 100
+    assert sizes() == [11.0, 24.0]
+
+    # abrir el título, moverlo con el asa «Mover» y estrecharlo con el borde derecho
+    _click_pdf(app, view, 0, 90, 92)
+    tool = view.tool
+    mv, wd = tool._handles
+    c = QPointF(view.mapFromScene(mv.sceneBoundingRect().center()))
+    _drag(app, view, c, c + QPointF(0, 120))
+    assert tool.editor is not None
+    w0 = tool.editor.width()
+    c = QPointF(view.mapFromScene(wd.sceneBoundingRect().center()))
+    _drag(app, view, c, c - QPointF(100, 0))
+    assert tool.editor.width() < w0
+    _type(app, view, (Qt.Key_Return, Qt.ControlModifier))
+    title = [b for b in blocks() if b.y0 < 300 and b.height > 20]
+    assert title and title[0].y0 > 110
+    assert sizes() == [11.0, 24.0]
+    tab.model.set_modified(False)
+    w.close()

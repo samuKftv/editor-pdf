@@ -15,6 +15,9 @@ GENERIC_MONO = "monospace"
 
 _SERIF_HINTS = ("times", "serif", "roman", "georgia", "garamond", "cambria", "book", "minion", "palatino",
                 "baskerville", "bodoni", "century", "caslon", "didot", "constantia", "liberationserif")
+_SANS_HINTS = ("sans", "helvetica", "helv", "arial", "verdana", "tahoma", "calibri", "segoe", "roboto",
+               "inter", "lato", "opensans", "gothic", "grotesk", "frutiger", "univers", "futura", "candara",
+               "trebuchet", "aptos", "carlito", "liberationsans", "dejavusans", "noto sans", "notosans")
 _MONO_HINTS = ("courier", "mono", "consol", "lucidaconsole", "menlo", "inconsolata", "code")
 
 
@@ -38,6 +41,9 @@ def generic_for(name: str, flags: int = 0) -> str:
     n = (name or "").lower().replace(" ", "")
     if flags & 8 or any(h in n for h in _MONO_HINTS):
         return GENERIC_MONO
+    # el nombre manda sobre el indicador «serif» (MuPDF lo marca mal en algunas fuentes, p. ej. NimbusSans)
+    if any(h in n for h in _SANS_HINTS):
+        return GENERIC_SANS
     if flags & 4 or any(h in n for h in _SERIF_HINTS):
         return GENERIC_SERIF
     return GENERIC_SANS

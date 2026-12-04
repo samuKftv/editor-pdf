@@ -139,17 +139,29 @@ class InlineTextEditor(QTextEdit):
         self.clear()
         cur = self.textCursor()
         first = True
+        first_fmt = None
         last_fmt = None
         for para in paragraphs:
             if not first:
                 cur.insertBlock()
             first = False
+            para_fmt = None
             for run in para:
                 fmt = self.make_format(run.choice, run.size, run.bold, run.italic, run.color, run.underline)
+                if para_fmt is None:
+                    para_fmt = fmt
+                    # formato del párrafo: lo que se escriba al principio o tras borrarlo todo usa esta letra
+                    cur.setBlockCharFormat(fmt)
                 cur.insertText(run.text, fmt)
                 last_fmt = fmt
+                first_fmt = first_fmt or fmt
         if last_fmt is None and default is not None:
             last_fmt = self.make_format(default.choice, default.size, default.bold, default.italic, default.color)
+        base = first_fmt or last_fmt
+        if base is not None:
+            # letra por defecto del documento = la del texto original (nunca la de la interfaz)
+            self.document().setDefaultFont(base.font())
+            cur.setBlockCharFormat(cur.blockCharFormat() if first_fmt else base)
         if last_fmt is not None:
             cur.setCharFormat(last_fmt)
             self.setCurrentCharFormat(last_fmt)

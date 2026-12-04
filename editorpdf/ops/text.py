@@ -367,17 +367,13 @@ def place_html(page: fitz.Page, rect: fitz.Rect, html: str, css: str, archive,
     r = fitz.Rect(rect)
     page_h = page.rect.height
     tmp = None
-    ok = False
-    for _ in range(10):
+    for _ in range(40):
         tmp = fitz.open()
         tp = tmp.new_page(width=max(page.rect.width, r.x1 + 10), height=max(page_h, r.y1 + 10) * 2)
         spare, _scale = tp.insert_htmlbox(r, html, css=css, archive=archive, scale_low=1)
         if spare >= 0:
-            ok = True
             break
         r.y1 += max(r.height, 20)
-    if not ok:
-        r.y1 = max(r.y1, page_h)
     dx = dy = 0.0
     if baseline is not None and tmp is not None:
         o = _first_origin(tmp[0])
@@ -388,7 +384,8 @@ def place_html(page: fitz.Page, rect: fitz.Rect, html: str, css: str, archive,
                 if abs(dx) > 3:
                     dx = 0.0
     final = fitz.Rect(r.x0 + dx, r.y0 + dy, r.x1 + dx, r.y1 + dy)
-    page.insert_htmlbox(final, html, css=css, archive=archive, scale_low=1 if ok else 0)
+    # scale_low=1: el texto conserva siempre su tamaño (si no cabe, la caja crece hacia abajo)
+    page.insert_htmlbox(final, html, css=css, archive=archive, scale_low=1)
     return final
 
 
@@ -416,8 +413,14 @@ def remove_text_in_lines(page: fitz.Page, line_rects: list[fitz.Rect]):
 
 
 def apply_block_edit(page: fitz.Page, block: EditBlock, paragraphs: list[list[Run]],
-                     resolver: FontResolver) -> fitz.Rect | None:
-    """Sustituye el texto del bloque por ``paragraphs`` conservando posición y estilo."""
+                     resolver: FontResolver, offset: tuple[float, float] = (0.0, 0.0),
+                     width: float | None = None) -> fitz.Rect | None:
+    """Sustituye el texto del bloque por ``paragraphs`` conservando posición y estilo.
+
+    ``offset`` desplaza el bloque (coordenadas PDF sin rotar) y ``width`` fija un ancho nuevo
+    (el texto se reparte en líneas con ese ancho). El tamaño de letra nunca se reduce.
+    """
+    dx, dy = offset
 
     def work():
         remove_text_in_lines(page, block.line_rects)
@@ -425,22 +428,26 @@ def apply_block_edit(page: fitz.Page, block: EditBlock, paragraphs: list[list[Ru
             return None
         html, css, archive = build_html(paragraphs, block.align, block.line_height, resolver)
         rect = fitz.Rect(block.rect)
-        # margen generoso: la medida aproximada no debe partir una línea que el usuario escribió en una sola
-        needed = measure_paragraphs(paragraphs) * 1.08 + 8
+        rect = fitz.Rect(rect.x0 + dx, rect.y0 + dy, rect.x1 + dx, rect.y1 + dy)
         max_x1 = page.rect.width - 4
-        if block.single_line or needed > rect.width:
-            if block.align == "center":
-                extra = max(0.0, needed - rect.width) / 2
-                rect.x0 = max(2, rect.x0 - extra)
-                rect.x1 = min(max_x1, rect.x1 + extra)
-            elif block.align == "right":
-                rect.x0 = max(2, min(rect.x0, rect.x1 - needed))
-            elif block.single_line:
-                rect.x1 = min(max_x1, max(rect.x1, rect.x0 + needed))
+        if width is not None:
+            rect.x1 = min(max_x1, rect.x0 + max(width, 12.0))
         else:
-            rect.x1 = min(max_x1, rect.x1 + 1.5)
-        return place_html(page, rect, html, css, archive, baseline=block.baseline,
-                          origin_x=block.origin_x, align=block.align)
+            # margen generoso: la medida aproximada no debe partir una línea que el usuario escribió en una sola
+            needed = measure_paragraphs(paragraphs) * 1.08 + 8
+            if block.single_line or needed > rect.width:
+                if block.align == "center":
+                    extra = max(0.0, needed - rect.width) / 2
+                    rect.x0 = max(2, rect.x0 - extra)
+                    rect.x1 = min(max_x1, rect.x1 + extra)
+                elif block.align == "right":
+                    rect.x0 = max(2, min(rect.x0, rect.x1 - needed))
+                elif block.single_line:
+                    rect.x1 = min(max_x1, max(rect.x1, rect.x0 + needed))
+            else:
+                rect.x1 = min(max_x1, rect.x1 + 1.5)
+        return place_html(page, rect, html, css, archive, baseline=block.baseline + dy,
+                          origin_x=block.origin_x + dx, align=block.align)
 
     return _with_unrotated(page, work)
 

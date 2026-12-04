@@ -8,8 +8,8 @@ import pymupdf as fitz
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QCursor, QKeySequence, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QApplication, QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem,
-                               QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsRectItem, QLineEdit, QMenu,
-                               QPlainTextEdit)
+                               QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsRectItem,
+                               QGraphicsSimpleTextItem, QLineEdit, QMenu, QPlainTextEdit, QTextEdit)
 
 from ..ops import annots as A
 from ..ops import forms as F
@@ -1187,9 +1187,49 @@ class FreeTextTool(RectTool):
 
 
 # =========================================================================== editar / añadir texto del contenido
+class _EditHandle(QGraphicsPathItem):
+    """Asa del editor de párrafos: «mover» (arriba a la izquierda) o «ancho» (borde derecho)."""
+
+    def __init__(self, kind: str):
+        super().__init__()
+        self.kind = kind
+        self.setZValue(1003)
+        self.setAcceptedMouseButtons(Qt.NoButton)  # el clic lo gestiona la herramienta
+        self.setCursor(Qt.SizeAllCursor if kind == "move" else Qt.SizeHorCursor)
+        self.setToolTip("Arrastra para mover el párrafo" if kind == "move" else "Arrastra para cambiar el ancho")
+        self.setPen(QPen(QColor("#ffffff"), 1.2))
+        self.setBrush(QBrush(QColor(BRAND_INDIGO)))
+        path = QPainterPath()
+        if kind == "move":
+            path.addRoundedRect(QRectF(0, 0, 56, 18), 5, 5)
+        else:
+            path.addRoundedRect(QRectF(-4, -12, 8, 24), 4, 4)
+        self.setPath(path)
+        if kind == "move":
+            self._label = QGraphicsSimpleTextItem("✥ Mover", self)
+            self._label.setBrush(QColor("#ffffff"))
+            f = self._label.font()
+            f.setPixelSize(10)
+            f.setBold(True)
+            self._label.setFont(f)
+            br = self._label.boundingRect()
+            self._label.setPos((56 - br.width()) / 2, (18 - br.height()) / 2)
+            self._label.setAcceptedMouseButtons(Qt.NoButton)
+
+    def set_anchor(self, rect: QRectF):
+        """Coloca el asa respecto al marco del editor (coordenadas de la página)."""
+        if self.kind == "move":
+            self.setPos(rect.left(), rect.top() - 21)
+        else:
+            self.setPos(rect.right(), rect.center().y())
+
+
 class EditTextTool(Tool):
     name = "edittext"
-    hint = "Editar texto: haz clic en un párrafo para modificarlo. Clic fuera o Ctrl+Intro para aplicar, Esc para cancelar."
+    hint = ("Editar texto: haz clic en un párrafo para cambiarlo o arrástralo para moverlo. Mientras escribes, "
+            "usa el asa «Mover» para desplazarlo y el borde derecho para cambiar el ancho. "
+            "Clic fuera o Ctrl+Intro para aplicar; Esc para cancelar.")
+    DRAG_START = 4.0
 
     def __init__(self, ctx):
         super().__init__(ctx)
@@ -1198,12 +1238,18 @@ class EditTextTool(Tool):
         self.proxy = None
         self.block = None
         self.cover = None
+        self._frame = None
+        self._handles: list[_EditHandle] = []
+        self._orig_local: QRectF | None = None   # posición original del párrafo (coordenadas de página)
+        self._resized = False
+        self._pending = None   # clic sobre un párrafo aún sin decidir (editar o arrastrar)
+        self._drag = None      # arrastre en curso: mover/ancho del editor o mover un párrafo sin abrirlo
 
     def cursor(self):
         return QCursor(Qt.IBeamCursor)
 
     def hover(self, te):
-        if self.editor is not None:
+        if self.editor is not None or self._drag is not None:
             return
         if te.page < 0:
             self.remove_item(self.hover_item)
@@ -1225,10 +1271,22 @@ class EditTextTool(Tool):
             self.hover_item.setZValue(400)
         self.hover_item.setRect(local)
 
+    # ------------------------------------------------------------------ ratón
+    def _handle_at(self, te) -> _EditHandle | None:
+        for h in self._handles:
+            if h.isVisible() and h.sceneBoundingRect().adjusted(-3, -3, 3, 3).contains(te.scene):
+                return h
+        return None
+
     def press(self, te):
         if te.button != Qt.LeftButton:
             return False
         if self.proxy is not None:
+            h = self._handle_at(te)
+            if h is not None:
+                self._drag = {"mode": h.kind, "start": QPointF(te.scene), "pos": QPointF(self.proxy.pos()),
+                              "width": float(self.editor.width())}
+                return True
             if self.proxy.sceneBoundingRect().contains(te.scene):
                 return False
             self.commit()
@@ -1240,12 +1298,89 @@ class EditTextTool(Tool):
         if b is None:
             self.ctx.status("No hay texto editable ahí. Usa «Añadir texto» para escribir texto nuevo.")
             return True
-        self.remove_item(self.hover_item)
-        self.hover_item = None
-        block = T.extract_block(page, b, self.ctx.resolver(), te.page)
-        self._open(te.page, block)
+        self._pending = {"page": te.page, "block": b, "start": QPointF(te.scene), "pdf": te.pdf}
         return True
 
+    def move(self, te):
+        if self._drag is not None and self._drag["mode"] in ("move", "width"):
+            d = te.scene - self._drag["start"]
+            if self._drag["mode"] == "move":
+                self.proxy.setPos(self._drag["pos"] + d)
+            else:
+                self._set_editor_width(max(30.0, self._drag["width"] + d.x()))
+            self._update_frame()
+            return True
+        if self._drag is not None and self._drag["mode"] == "block":
+            d = te.scene - self._drag["start"]
+            self._drag["ghost"].setRect(self._drag["rect"].translated(d))
+            return True
+        if self._pending is not None:
+            d = te.scene - self._pending["start"]
+            if abs(d.x()) + abs(d.y()) >= self.DRAG_START:
+                self._start_block_drag()
+                return self.move(te)
+            return True
+        return False
+
+    def release(self, te):
+        if self._drag is not None:
+            drag, self._drag = self._drag, None
+            if drag["mode"] == "block":
+                self._finish_block_drag(drag, te)
+            return True
+        if self._pending is not None:
+            pend, self._pending = self._pending, None
+            page = self.page(pend["page"])
+            self.remove_item(self.hover_item)
+            self.hover_item = None
+            block = T.extract_block(page, pend["block"], self.ctx.resolver(), pend["page"])
+            self._open(pend["page"], block)
+            return True
+        return False
+
+    # ------------------------------------------------------------------ mover un párrafo sin abrirlo
+    def _start_block_drag(self):
+        pend, self._pending = self._pending, None
+        pno = pend["page"]
+        self.remove_item(self.hover_item)
+        self.hover_item = None
+        rect = self.view.pdf_rect_to_local(pno, fitz.Rect(pend["block"]["bbox"])).adjusted(-2, -2, 2, 2)
+        ghost = self.add_item(pno, QGraphicsRectItem(rect))
+        ghost.setPen(cosmetic_pen(_accent(), 1.5, Qt.DashLine))
+        ghost.setBrush(QBrush(_accent(40)))
+        ghost.setZValue(950)
+        self._drag = {"mode": "block", "page": pno, "block": pend["block"], "ghost": ghost, "rect": rect,
+                      "start": QPointF(pend["start"])}
+        self.set_cursor(Qt.SizeAllCursor)
+
+    def _finish_block_drag(self, drag, te):
+        pno = drag["page"]
+        ghost = drag["ghost"]
+        new_local = ghost.rect()
+        self.remove_item(ghost)
+        self.set_cursor(Qt.IBeamCursor)
+        dx, dy = self._pdf_delta(pno, drag["rect"].topLeft(), new_local.topLeft())
+        if abs(dx) < 0.5 and abs(dy) < 0.5:
+            return
+        page = self.page(pno)
+        block = T.extract_block(page, drag["block"], self.ctx.resolver(), pno)
+        with self.edit("Mover texto", pages=[pno]):
+            r = T.apply_block_edit(self.page(pno), block, block.paragraphs, self.ctx.resolver(), offset=(dx, dy))
+            self.model.fonts_inserted = True
+        self.ctx.invalidate_text(pno)
+        self._warn_overflow(pno, r)
+
+    def _pdf_delta(self, pno, a: QPointF, b: QPointF):
+        pa = self.view.local_to_pdf(pno, a)
+        pb = self.view.local_to_pdf(pno, b)
+        return pb.x - pa.x, pb.y - pa.y
+
+    def _warn_overflow(self, pno, rect):
+        if rect is not None and rect.y1 > self.page(pno).rect.height + 1:
+            self.ctx.status("Atención: el texto sobrepasa el final de la página y la parte de abajo no se ve. "
+                            "Hazlo más ancho, súbelo o acórtalo (Ctrl+Z para deshacer).")
+
+    # ------------------------------------------------------------------ editor
     def _open(self, pno: int, block: T.EditBlock):
         local = self.view.pdf_rect_to_local(pno, block.rect)
         bg = self.ctx.sample_background(pno, local)
@@ -1267,21 +1402,44 @@ class EditTextTool(Tool):
         self._items.append(self.proxy)
         frame = self.add_item(pno, QGraphicsRectItem(local.adjusted(-2, -2, 2, 2)))
         frame.setPen(cosmetic_pen(_accent(), 1.2))
+        frame.setAcceptedMouseButtons(Qt.NoButton)
         frame.setZValue(1001)
         self._frame = frame
+        self._handles = [self.add_item(pno, _EditHandle("move")), self.add_item(pno, _EditHandle("width"))]
+        self._orig_local = QRectF(local)
+        self._resized = False
         ed.document().contentsChanged.connect(self._update_frame)
         self.editor = ed
         self.block = block
+        self._update_frame()
         ed.focus_editor()
         ed.moveCursor(ed.textCursor().MoveOperation.End)
         self.ctx.text_editor_changed(ed)
 
+    def _set_editor_width(self, w: float):
+        ed = self.editor
+        if ed.lineWrapMode() != QTextEdit.WidgetWidth:
+            ed.setLineWrapMode(QTextEdit.WidgetWidth)
+        ed._fixed_width = w
+        ed._min_w = min(ed._min_w, w)
+        ed._autosize()
+        self._resized = True
+
     def _update_frame(self):
-        if self.proxy is None:
+        if self.proxy is None or self.editor is None:
             return
         r = QRectF(self.proxy.pos(), self.editor.size())
         self._frame.setRect(r.adjusted(-2, -2, 2, 2))
-        self.cover.setRect(self.cover.rect().united(r))
+        for h in self._handles:
+            h.set_anchor(r.adjusted(-2, -2, 2, 2))
+        if not self._moved():
+            self.cover.setRect(self.cover.rect().united(r))
+
+    def _moved(self) -> bool:
+        if self.proxy is None or self._orig_local is None:
+            return False
+        d = self.proxy.pos() - self._orig_local.topLeft()
+        return abs(d.x()) > 0.5 or abs(d.y()) > 0.5
 
     def commit(self):
         if self.editor is None:
@@ -1289,26 +1447,42 @@ class EditTextTool(Tool):
         paragraphs = self.editor.paragraphs()
         new_text = "\n".join("".join(r.text for r in p) for p in paragraphs)
         block = self.block
-        changed = new_text != block.original_text or _styles_changed(block.paragraphs, paragraphs)
+        pno = block.page
+        moved = self._moved()
+        offset = self._pdf_delta(pno, self._orig_local.topLeft(), self.proxy.pos()) if moved else (0.0, 0.0)
+        width = None
+        if self._resized:
+            pr = self.view.local_rect_to_pdf(pno, QRectF(self.proxy.pos(), self.editor.size()))
+            width = pr.height if self.page(pno).rotation in (90, 270) else pr.width
+        changed = (new_text != block.original_text or _styles_changed(block.paragraphs, paragraphs)
+                   or moved or self._resized)
         self._close()
         if not changed:
             return
-        with self.edit("Editar texto", pages=[block.page]):
-            T.apply_block_edit(self.page(block.page), block, paragraphs, self.ctx.resolver())
+        with self.edit("Mover texto" if moved and new_text == block.original_text else "Editar texto", pages=[pno]):
+            r = T.apply_block_edit(self.page(pno), block, paragraphs, self.ctx.resolver(), offset=offset,
+                                   width=width)
             self.model.fonts_inserted = True
-        self.ctx.invalidate_text(block.page)
+        self.ctx.invalidate_text(pno)
+        self._warn_overflow(pno, r)
 
     def _close(self):
-        for it in (self.proxy, self.cover, getattr(self, "_frame", None)):
+        for it in [self.proxy, self.cover, self._frame] + list(self._handles):
             self.remove_item(it)
         if self.proxy is not None:
             self.proxy.deleteLater()
         self.proxy = self.editor = self.cover = None
         self._frame = None
+        self._handles = []
+        self._drag = None
         self.ctx.text_editor_changed(None)
         self.view.setFocus()
 
     def cancel(self):
+        if self._drag is not None and self._drag.get("mode") == "block":
+            self.remove_item(self._drag["ghost"])
+        self._drag = None
+        self._pending = None
         self._close()
 
     def deactivate(self):

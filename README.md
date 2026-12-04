@@ -24,6 +24,7 @@ Requisitos: Windows 10 u 11 de 64 bits. No necesita conexión a internet ni cuen
 
 **Fácil de usar**
 - Interfaz por tareas con botones grandes y con nombre: menú a la izquierda (Inicio, Ver, Comentar, Editar, Páginas, Formularios, Firmar y Convertir) y, arriba, los botones de cada sección.
+- Iconos de color que se reconocen de un vistazo y siempre significan lo mismo: amarillo para resaltar, verde para subrayar, rojo para tachar o eliminar, magenta para firmas y sellos, morado para formularios y OCR… Cada sección tiene su propio color y el botón activo se ilumina con él.
 - Una línea de ayuda explica en todo momento qué hacer con la herramienta elegida.
 - Pantalla de inicio con las tareas más habituales: editar el texto, firmar, rellenar un formulario, unir PDF, fotos a PDF…
 
@@ -39,7 +40,8 @@ Requisitos: Windows 10 u 11 de 64 bits. No necesita conexión a internet ni cuen
 - Mover, redimensionar y cambiar color, grosor u opacidad de cualquier comentario; aplanarlos.
 
 **Editar contenido**
-- Editar el texto existente del PDF conservando fuente, tamaño, color y posición (negrita, cursiva, subrayado…), con un editor completo: espacios, flechas, Inicio/Fin, selección con ratón o Mayús, copiar/pegar y deshacer.
+- Editar el texto existente del PDF conservando fuente, tamaño, color y posición (negrita, cursiva, subrayado…), con un editor completo: espacios, flechas, Inicio/Fin, selección con ratón o Mayús, copiar/pegar y deshacer. El tamaño de la letra se mantiene siempre aunque escribas mucho más texto: el párrafo crece hacia abajo.
+- Mover párrafos con total libertad: arrástralos directamente con la herramienta «Editar texto» o, mientras escribes, con el asa «Mover»; cambia el ancho del párrafo con el borde derecho.
 - Añadir texto nuevo, tapar zonas (típex), insertar, mover, redimensionar, sustituir y eliminar imágenes.
 - Marca de agua (texto o imagen) y numeración de páginas.
 

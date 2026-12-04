@@ -16,6 +16,8 @@ from . import APP_NAME, icons
 from .dialogs import basic as D
 from .dialogs import signatures as SD
 from .doctab import DocumentTab
+from .iconmap import ACTIONS as ICON_STYLE
+from .iconmap import SECTIONS as SECTION_STYLE
 from .document import IMAGE_EXTS, OPENABLE_EXTS, DocumentError, PasswordRequired, PdfDocument
 from .ops import annots as A
 from .ops import forms as F
@@ -65,8 +67,12 @@ class MainWindow(QMainWindow):
     # =================================================================== acciones
     def act(self, key, text, icon=None, slot=None, shortcut=None, checkable=False, tip=None, doc=True):
         a = QAction(text, self)
+        style = ICON_STYLE.get(key)
+        if style:
+            icon = style[0]
+            a.setProperty("icon_tone", style[1])
         if icon:
-            icons.bind(a, icon)
+            icons.bind(a, icon, f"tone:{style[1]}" if style else None)
             a.setProperty("icon_name", icon)
         if shortcut:
             if isinstance(shortcut, (list, tuple)):
@@ -281,10 +287,10 @@ class MainWindow(QMainWindow):
             b.setObjectName("SideTab")
             b.setCheckable(True)
             b.setToolTip(text)
-            b.setIconSize(QSize(22, 22))
+            b.setIconSize(QSize(30, 30))
             b.setCursor(Qt.PointingHandCursor)
             b.setFocusPolicy(Qt.NoFocus)
-            icons.bind(b, ic)
+            icons.bind_tile(b, *ICON_STYLE[f"side_{key}"])
             b.clicked.connect(lambda _=False, k=key: self.show_side(k))
             shl.addWidget(b)
             self._side_buttons[key] = b
@@ -363,13 +369,14 @@ class MainWindow(QMainWindow):
         ta = self.task_area
         rail = self.rail
         self._section_hints = []
-        for key, text, ic, title, sub, hint in self.SECTIONS:
-            rail.add_section(text, ic, sub)
+        for key, text, _ic, title, sub, hint in self.SECTIONS:
+            ic, tone = SECTION_STYLE[key]
+            rail.add_section(text, ic, sub, tone)
             self._section_hints.append(hint)
         rail.add_bottom(a["theme_toggle"], "theme-light-dark")
-        rail.add_bottom(a["settings"], "cog-outline")
+        rail.add_bottom(a["settings"], "cog")
         rail.sectionChanged.connect(self.set_section)
-        pages = {key: ta.add_page(title, sub) for key, _t, _i, title, sub, _h in self.SECTIONS}
+        pages = {key: ta.add_page(title, sub, *SECTION_STYLE[key]) for key, _t, _i, title, sub, _h in self.SECTIONS}
 
         # cabecera: accesos rápidos
         for k in ("undo", "redo", "save"):
@@ -427,7 +434,7 @@ class MainWindow(QMainWindow):
         p.add(a["tool_note"])
         p.add(a["tool_freetext"])
         p.add(a["tool_ink"])
-        p.add_menu("Formas", "shape-outline", [a["tool_rect"], a["tool_ellipse"], a["tool_line"], a["tool_arrow"]],
+        p.add_menu("Formas", "shape-plus", [a["tool_rect"], a["tool_ellipse"], a["tool_line"], a["tool_arrow"]],
                    "Rectángulos, elipses, líneas y flechas")
         p.add(a["stamp"], self.stamp_menu, split=True)
         p.add_more([a["tool_squiggly"], None, a["comments_panel"], a["flatten_annots"]])

@@ -188,7 +188,7 @@ QToolButton#TaskButton::menu-arrow {{ image: url({a["down"]}); width: 10px; heig
 
 /* ---------- Barra lateral ---------- */
 #SideHead {{ background: {c.panel}; border-bottom: 1px solid {c.border}; }}
-QToolButton#SideTab {{ background: transparent; border: none; border-radius: 8px; padding: 6px; }}
+QToolButton#SideTab {{ background: transparent; border: none; border-radius: 10px; padding: 3px; }}
 QToolButton#SideTab:hover {{ background: {c.hover}; }}
 QToolButton#SideTab:checked {{ background: {c.accent_soft}; }}
 #SidePanel, #PropsPanel {{ background: {c.panel}; }}
@@ -290,7 +290,7 @@ QSplitter::handle {{ background: transparent; }}
 #WelcomeSubtitle {{ color: {c.muted}; font-size: 11pt; }}
 #WelcomeQuestion {{ color: {c.text}; font-size: 13pt; font-weight: 700; }}
 #ActionTile {{ background: {c.panel_alt}; border: 1px solid {c.border}; border-radius: 14px; text-align: left;
-    padding: 0; min-height: 76px; max-height: 76px; }}
+    padding: 0; min-height: 78px; max-height: 78px; }}
 #ActionTile:hover {{ border: 1px solid {c.accent}; background: {c.accent_soft}; }}
 #RecentList {{ background: transparent; }}
 #RecentList::item {{ padding: 7px 6px; }}

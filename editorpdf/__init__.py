@@ -3,4 +3,4 @@
 APP_NAME = "Editor PDF"
 APP_ID = "EditorPDF"
 ORG_NAME = "EditorPDF"
-__version__ = "1.1.0"
+__version__ = "1.2.0"

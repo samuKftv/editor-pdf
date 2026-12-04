@@ -14,16 +14,16 @@ from ..theme import colors, theme
 
 
 class ActionTile(QPushButton):
-    def __init__(self, icon_name: str, title: str, subtitle: str, tone: int = 0):
+    def __init__(self, icon_name: str, title: str, subtitle: str, tone: str = "indigo"):
         super().__init__()
         self._tone = tone
         self.setObjectName("ActionTile")
         self.setCursor(Qt.PointingHandCursor)
         self.setMinimumWidth(250)
-        self.setFixedHeight(78)
+        self.setFixedHeight(80)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setContentsMargins(12, 10, 14, 10)
         lay.setSpacing(14)
         self.ic = QLabel()
         self._icon_name = icon_name
@@ -38,15 +38,16 @@ class ActionTile(QPushButton):
         txt.addWidget(t)
         txt.addWidget(s)
         lay.addLayout(txt, 1)
-        for w in (self.ic, t, s):
+        self.arrow = QLabel()
+        lay.addWidget(self.arrow)
+        for w in (self.ic, t, s, self.arrow):
             w.setAttribute(Qt.WA_TransparentForMouseEvents)
         self._update_icon()
         theme().changed.connect(self._update_icon)
 
     def _update_icon(self):
-        c = colors()
-        col = (c.accent, c.brand2_fg, c.brand3_fg)[self._tone % 3]
-        self.ic.setPixmap(icons.icon(self._icon_name, col).pixmap(QSize(34, 34)))
+        self.ic.setPixmap(icons.tile(self._icon_name, self._tone).pixmap(QSize(50, 50)))
+        self.arrow.setPixmap(icons.icon("chevron-right", colors().muted).pixmap(QSize(20, 20)))
 
 
 class WelcomeWidget(QWidget):
@@ -59,12 +60,12 @@ class WelcomeWidget(QWidget):
         self.setObjectName("Welcome")
         self.setAttribute(Qt.WA_StyledBackground, True)
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(40, 30, 40, 30)
+        outer.setContentsMargins(24, 24, 24, 24)
         outer.addStretch(1)
         card = QFrame()
         card.setObjectName("WelcomeCard")
         card.setMaximumWidth(1120)
-        card.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
         cl = QHBoxLayout(card)
         cl.setContentsMargins(36, 32, 36, 32)
         cl.setSpacing(36)
@@ -98,17 +99,17 @@ class WelcomeWidget(QWidget):
         grid = QGridLayout()
         grid.setSpacing(12)
         tiles = [
-            ("folder-open-outline", "Abrir un PDF", "Ver, comentar o imprimir", "open"),
-            ("text-box-edit-outline", "Editar el texto", "Cambiar lo que pone el PDF", "task_edit"),
-            ("draw-pen", "Firmar un PDF", "A mano o con certificado", "task_sign"),
-            ("form-select", "Rellenar un formulario", "Escribir en los campos", "task_fill"),
-            ("call-merge", "Unir varios PDF", "Juntarlos en un solo archivo", "merge"),
-            ("image-multiple-outline", "Fotos a PDF", "Crear un PDF con imágenes", "images"),
-            ("file-word-outline", "Word o Excel a PDF", "Documentos de Office", "office"),
-            ("text-recognition", "Leer un escaneado", "Reconocer el texto (OCR)", "ocr_file"),
+            ("folder-open", "Abrir un PDF", "Ver, comentar o imprimir", "open", "amber"),
+            ("text-box-edit", "Editar el texto", "Cambiar lo que pone el PDF", "task_edit", "magenta"),
+            ("draw-pen", "Firmar un PDF", "A mano o con certificado", "task_sign", "orange"),
+            ("form-select", "Rellenar un formulario", "Escribir en los campos", "task_fill", "purple"),
+            ("call-merge", "Unir varios PDF", "Juntarlos en un solo archivo", "merge", "teal"),
+            ("image-multiple", "Fotos a PDF", "Crear un PDF con imágenes", "images", "sky"),
+            ("microsoft-word", "Word o Excel a PDF", "Documentos de Office", "office", "word"),
+            ("text-recognition", "Leer un escaneado", "Reconocer el texto (OCR)", "ocr_file", "green"),
         ]
-        for i, (ic, t, s, key) in enumerate(tiles):
-            tile = ActionTile(ic, t, s, tone=i)
+        for i, (ic, t, s, key, tone) in enumerate(tiles):
+            tile = ActionTile(ic, t, s, tone=tone)
             tile.clicked.connect(lambda _=False, k=key: self.openRequested.emit() if k == "open"
                                  else self.actionRequested.emit(k))
             grid.addWidget(tile, i // 2, i % 2)
@@ -134,7 +135,8 @@ class WelcomeWidget(QWidget):
         self.recent = QListWidget()
         self.recent.setObjectName("RecentList")
         self.recent.setIconSize(QSize(22, 22))
-        self.recent.setMinimumWidth(260)
+        self.recent.setMinimumWidth(240)
+        self.recent.setMaximumWidth(340)
         self.recent.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.recent.setTextElideMode(Qt.ElideMiddle)
         self.recent.itemActivated.connect(self._open_item)
@@ -149,7 +151,7 @@ class WelcomeWidget(QWidget):
 
         row = QHBoxLayout()
         row.addStretch(1)
-        row.addWidget(card, 10)
+        row.addWidget(card, 40)
         row.addStretch(1)
         outer.addLayout(row)
         outer.addStretch(1)
