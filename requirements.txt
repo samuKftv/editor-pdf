@@ -1,0 +1,10 @@
+# Dependencias de Editor PDF (versiones probadas)
+PySide6-Essentials==6.12.1
+PyMuPDF==2.2
+QtAwesome==1.4.2
+pyHanko==0.38.2
+pyhanko-certvalidator==0.33.0
+cryptography==51.0.0
+pdf2docx==0.5.13
+opencv-python-headless==5.1.0.95
+openpyxl==3.1.5

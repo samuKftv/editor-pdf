@@ -1,0 +1,129 @@
+<p align="center">
+  <img src="resources/icons/app.png" width="96" alt="Editor PDF">
+</p>
+
+<h1 align="center">Editor PDF</h1>
+
+<p align="center">
+  Editor de PDF para Windows, completo y <b>100 % sin conexión</b>: anota, edita, organiza, rellena, firma y convierte tus documentos sin subir nada a internet.
+</p>
+
+---
+
+## Descargar e instalar
+
+1. Entra en la sección **[Releases](../../releases/latest)** del repositorio.
+2. Descarga `EditorPDF-x.y.z-instalador.exe` y ejecútalo.
+   - Si Windows SmartScreen muestra un aviso (el instalador no está firmado), pulsa **Más información → Ejecutar de todas formas**.
+   - Durante la instalación puedes elegir crear un acceso directo en el escritorio y usar Editor PDF para abrir los PDF.
+3. ¿Prefieres no instalar nada? Descarga `EditorPDF-x.y.z-portable.zip`, descomprímelo y ejecuta `EditorPDF.exe`.
+
+Requisitos: Windows 10 u 11 de 64 bits. No necesita conexión a internet ni cuentas de usuario.
+
+## Funciones
+
+**Ver y navegar**
+- Pestañas para varios documentos, miniaturas, marcadores (índice editable), lista de comentarios y búsqueda con resaltado.
+- Zoom, ajuste al ancho o a la página, pantalla completa, tema claro/oscuro (o según Windows).
+- Arrastrar y soltar archivos, documentos recientes, deshacer y rehacer hasta 50 pasos (Ctrl+Z / Ctrl+Y).
+
+**Comentar y marcar**
+- Resaltar, subrayar, tachar y subrayado ondulado sobre el texto.
+- Notas adhesivas, cuadros de texto, dibujo a mano alzada, rectángulos, elipses, líneas y flechas.
+- Sellos (Aprobado, Revisado, Confidencial, Borrador… o personalizados) con nombre y fecha.
+- Mover, redimensionar y cambiar color, grosor u opacidad de cualquier comentario; aplanarlos.
+
+**Editar contenido**
+- Editar el texto existente del PDF conservando fuente, tamaño, color y posición (negrita, cursiva, subrayado…).
+- Añadir texto nuevo, tapar zonas (típex), insertar, mover, redimensionar, sustituir y eliminar imágenes.
+- Marca de agua (texto o imagen) y numeración de páginas.
+
+**Organizar páginas**
+- Insertar páginas en blanco o desde otros PDF/imágenes, girar, duplicar, eliminar y reordenar arrastrando.
+- Extraer páginas, dividir en varios archivos, combinar varios PDF e imágenes, recortar márgenes.
+
+**Formularios y firmas**
+- Rellenar formularios; crear campos de texto, casillas, botones de opción, listas y campos de firma.
+- Restablecer y aplanar formularios.
+- Firma manuscrita (dibujada, escrita o desde una imagen) que se guarda para reutilizarla.
+- **Firma digital** con certificado (.pfx/.p12, por ejemplo el de la FNMT) en formato PAdES, visible o invisible, y verificación de firmas. También puedes crear un certificado personal autofirmado.
+
+**OCR y conversión**
+- Reconocimiento de texto (OCR) en español e inglés para hacer buscables y copiables los documentos escaneados, o copiar el texto de una zona.
+- Exportar a Word (.docx), Excel (tablas a .xlsx), imágenes (PNG/JPG) y texto.
+- Crear PDF desde imágenes y desde documentos de Office (requiere Microsoft Office o LibreOffice instalado).
+
+**Otros**
+- Imprimir, propiedades del documento (título, autor, asunto…), apertura de PDF protegidos con contraseña.
+
+## Atajos de teclado
+
+| Acción | Atajo |
+| --- | --- |
+| Abrir / Guardar / Guardar como | Ctrl+O / Ctrl+S / Ctrl+Mayús+S |
+| Deshacer / Rehacer | Ctrl+Z / Ctrl+Y |
+| Buscar / siguiente / anterior | Ctrl+F / F3 / Mayús+F3 |
+| Acercar / Alejar / Ajustar al ancho | Ctrl++ / Ctrl+- / Ctrl+0 |
+| Seleccionar / Mano | Ctrl+1 / Ctrl+2 (o mantener la barra espaciadora) |
+| Imprimir | Ctrl+P |
+| Cerrar documento | Ctrl+W |
+| Pantalla completa | F11 |
+
+## Desarrollo
+
+Necesitas Python 3.12 o posterior.
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements-dev.txt
+python packaging/get_tessdata.py
+python main.py
+```
+
+Pruebas automáticas:
+
+```bash
+python -m pytest -q tests
+```
+
+Generar el ejecutable y el instalador en Windows (requiere [Inno Setup 6](https://jrsoftware.org/isinfo.php)):
+
+```bash
+pyinstaller --noconfirm packaging/editor-pdf.spec
+"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging\installer.iss
+```
+
+### Compilación automática
+
+Cada cambio en `main` se compila en GitHub Actions (pestaña **Actions**), que ejecuta las pruebas, genera el ejecutable, comprueba que arranca y crea el instalador y la versión portable.
+Para publicar una versión nueva, actualiza `__version__` en `editorpdf/__init__.py` y crea una etiqueta:
+
+```bash
+git tag v1.0.1
+git push origin v1.0.1
+```
+
+La compilación de la etiqueta publica automáticamente los archivos en **Releases**.
+
+### Estructura
+
+```
+main.py                 punto de entrada
+editorpdf/
+  app.py                arranque, instancia única, traducciones
+  mainwindow.py         ventana principal y cinta de opciones
+  doctab.py             pestaña de documento
+  document.py           modelo de documento con deshacer/rehacer y guardado seguro
+  view/                 visor de páginas y herramientas (selección, anotación, edición…)
+  ops/                  operaciones sobre PDF (páginas, texto, imágenes, formularios, firma, OCR, conversión)
+  widgets/, dialogs/    componentes de la interfaz
+resources/              icono y datos de OCR
+packaging/              PyInstaller, Inno Setup, icono y descarga de datos de OCR
+tests/                  pruebas automáticas
+```
+
+## Licencia
+
+Editor PDF se distribuye bajo la licencia **GNU AGPL v3** (ver [LICENSE](LICENSE)), la misma que [PyMuPDF/MuPDF](https://pymupdf.readthedocs.io/), su motor de PDF.
+Otras bibliotecas utilizadas: [Qt / PySide6](https://doc.qt.io/qtforpython/) (LGPL), [pyHanko](https://github.com/MatthiasValvekens/pyHanko) (MIT), [pdf2docx](https://github.com/ArtifexSoftware/pdf2docx) (MIT), [openpyxl](https://openpyxl.readthedocs.io/) (MIT), [QtAwesome](https://github.com/spyder-ide/qtawesome) (MIT; iconos Material Design Icons, Apache 2.0) y los datos de [Tesseract](https://github.com/tesseract-ocr/tessdata) (Apache 2.0).
