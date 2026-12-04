@@ -160,7 +160,7 @@ class Tool:
 
     def activate(self):
         if self.hint:
-            self.ctx.status(self.hint)
+            self.ctx.hint(self.hint)
 
     def deactivate(self):
         self.clear_items()

@@ -19,18 +19,19 @@ class ActionTile(QPushButton):
         self._tone = tone
         self.setObjectName("ActionTile")
         self.setCursor(Qt.PointingHandCursor)
-        self.setMinimumSize(220, 62)
+        self.setMinimumWidth(250)
+        self.setFixedHeight(78)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(12, 8, 12, 8)
-        lay.setSpacing(12)
+        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setSpacing(14)
         self.ic = QLabel()
         self._icon_name = icon_name
         lay.addWidget(self.ic)
         txt = QVBoxLayout()
         txt.setSpacing(0)
         t = QLabel(title)
-        t.setStyleSheet("font-weight: 600; font-size: 10pt; background: transparent;")
+        t.setStyleSheet("font-weight: 700; font-size: 11pt; background: transparent;")
         s = QLabel(subtitle)
         s.setObjectName("Hint")
         s.setStyleSheet("background: transparent;")
@@ -45,7 +46,7 @@ class ActionTile(QPushButton):
     def _update_icon(self):
         c = colors()
         col = (c.accent, c.brand2_fg, c.brand3_fg)[self._tone % 3]
-        self.ic.setPixmap(icons.icon(self._icon_name, col).pixmap(QSize(28, 28)))
+        self.ic.setPixmap(icons.icon(self._icon_name, col).pixmap(QSize(34, 34)))
 
 
 class WelcomeWidget(QWidget):
@@ -62,7 +63,7 @@ class WelcomeWidget(QWidget):
         outer.addStretch(1)
         card = QFrame()
         card.setObjectName("WelcomeCard")
-        card.setMaximumWidth(1000)
+        card.setMaximumWidth(1120)
         card.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         cl = QHBoxLayout(card)
         cl.setContentsMargins(36, 32, 36, 32)
@@ -90,15 +91,21 @@ class WelcomeWidget(QWidget):
         bar.setFixedWidth(120)
         left.addWidget(bar)
         left.addSpacing(14)
+        q = QLabel("¿Qué quieres hacer?")
+        q.setObjectName("WelcomeQuestion")
+        left.addWidget(q)
+        left.addSpacing(6)
         grid = QGridLayout()
-        grid.setSpacing(10)
+        grid.setSpacing(12)
         tiles = [
-            ("folder-open-outline", "Abrir PDF", "Abrir un documento (Ctrl+O)", "open"),
-            ("file-plus-outline", "Nuevo PDF en blanco", "Empezar desde cero", "new"),
-            ("call-merge", "Combinar archivos", "Unir varios PDF e imágenes", "merge"),
-            ("image-multiple-outline", "Imágenes a PDF", "Crear un PDF con fotos o escaneos", "images"),
-            ("file-word-outline", "Office a PDF", "Word, Excel o PowerPoint a PDF", "office"),
-            ("text-recognition", "Reconocer texto (OCR)", "Hacer buscable un PDF escaneado", "ocr_file"),
+            ("folder-open-outline", "Abrir un PDF", "Ver, comentar o imprimir", "open"),
+            ("text-box-edit-outline", "Editar el texto", "Cambiar lo que pone el PDF", "task_edit"),
+            ("draw-pen", "Firmar un PDF", "A mano o con certificado", "task_sign"),
+            ("form-select", "Rellenar un formulario", "Escribir en los campos", "task_fill"),
+            ("call-merge", "Unir varios PDF", "Juntarlos en un solo archivo", "merge"),
+            ("image-multiple-outline", "Fotos a PDF", "Crear un PDF con imágenes", "images"),
+            ("file-word-outline", "Word o Excel a PDF", "Documentos de Office", "office"),
+            ("text-recognition", "Leer un escaneado", "Reconocer el texto (OCR)", "ocr_file"),
         ]
         for i, (ic, t, s, key) in enumerate(tiles):
             tile = ActionTile(ic, t, s, tone=i)
@@ -127,7 +134,7 @@ class WelcomeWidget(QWidget):
         self.recent = QListWidget()
         self.recent.setObjectName("RecentList")
         self.recent.setIconSize(QSize(22, 22))
-        self.recent.setMinimumWidth(300)
+        self.recent.setMinimumWidth(260)
         self.recent.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.recent.setTextElideMode(Qt.ElideMiddle)
         self.recent.itemActivated.connect(self._open_item)

@@ -23,14 +23,14 @@ from .ops import images as IM
 from .ops import pages as P
 from .ops import sign as S
 from .ops.fonts import SYSTEM_FONTS
-from .settings import settings
+from .settings import resource_path, settings
 from .stamps import STAMPS, render_stamp
 from .theme import colors, theme
 from .view import tools as TL
 from .view.pdfview import ZOOM_STEPS
 from .widgets.panels import CommentsPanel, OutlinePanel, SearchPanel, ThumbnailsPanel
 from .widgets.properties import PropertiesPanel
-from .widgets.ribbon import Ribbon
+from .widgets.taskbar import AppHeader, NavRail, TaskArea
 from .widgets.welcome import WelcomeWidget
 from .workers import MainThreadProgress, TaskCancelled, TaskError, run_in_process
 
@@ -55,7 +55,7 @@ class MainWindow(QMainWindow):
         self._doc_actions: list[QAction] = []
         self._build_actions()
         self._build_ui()
-        self._build_ribbon()
+        self._build_tasks()
         self._build_statusbar()
         self._restore_state()
         theme().changed.connect(self._on_theme)
@@ -210,7 +210,10 @@ class MainWindow(QMainWindow):
             a = act(f"side_{key}", text, ic, lambda k=key: self.toggle_side(k), checkable=True, doc=False)
             self.side_group.addAction(a)
         act("props_panel", "Panel de propiedades", "tune-variant", lambda: self.show_properties_panel(None),
-            checkable=True, doc=False)
+            checkable=True, doc=False, tip="Mostrar u ocultar el panel derecho (formato y opciones)")
+        act("side_toggle", "Panel lateral", "dock-left", self.toggle_side_panel, checkable=True, doc=False,
+            tip="Mostrar u ocultar el panel izquierdo (páginas, marcadores, comentarios y búsqueda)")
+        act("help_keys", "Atajos de teclado", "keyboard-outline", self.show_shortcuts, doc=False)
         for key, text, ic in (("light", "Claro", "white-balance-sunny"), ("dark", "Oscuro", "weather-night"),
                               ("system", "Según Windows", "monitor")):
             act(f"theme_{key}", text, ic, lambda k=key: self.set_theme(k), doc=False)
@@ -218,49 +221,85 @@ class MainWindow(QMainWindow):
     def _build_ui(self):
         central = QWidget()
         self.setCentralWidget(central)
-        lay = QVBoxLayout(central)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(0)
-        self.ribbon = Ribbon()
-        lay.addWidget(self.ribbon)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        self.header = AppHeader(APP_NAME, QIcon(resource_path("icons", "app.png")))
+        root.addWidget(self.header)
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        root.addLayout(body, 1)
+        self.rail = NavRail()
+        body.addWidget(self.rail)
+        right = QVBoxLayout()
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(0)
+        body.addLayout(right, 1)
+        self.task_area = TaskArea()
+        right.addWidget(self.task_area)
         self.stack = QStackedWidget()
-        lay.addWidget(self.stack, 1)
+        right.addWidget(self.stack, 1)
         self.welcome = WelcomeWidget()
         self.welcome.openRequested.connect(self.open_dialog)
         self.welcome.openPath.connect(self.open_file)
         self.welcome.actionRequested.connect(self._welcome_action)
-        self.stack.addWidget(self.welcome)
+        from PySide6.QtWidgets import QFrame, QScrollArea
+        self.welcome_scroll = QScrollArea()
+        self.welcome_scroll.setObjectName("WelcomeScroll")
+        self.welcome_scroll.setFrameShape(QFrame.NoFrame)
+        self.welcome_scroll.setWidgetResizable(True)
+        self.welcome_scroll.setWidget(self.welcome)
+        self.stack.addWidget(self.welcome_scroll)
 
         work = QWidget()
         wl = QHBoxLayout(work)
         wl.setContentsMargins(0, 0, 0, 0)
         wl.setSpacing(0)
-        strip = QWidget()
-        strip.setObjectName("SideStrip")
-        strip.setAttribute(Qt.WA_StyledBackground, True)
-        sl = QVBoxLayout(strip)
-        sl.setContentsMargins(0, 6, 0, 6)
-        sl.setSpacing(2)
-        for key in ("thumbs", "outline", "comments", "search"):
-            b = QToolButton()
-            b.setDefaultAction(self.a[f"side_{key}"])
-            b.setIconSize(QSize(20, 20))
-            b.setToolButtonStyle(Qt.ToolButtonIconOnly)
-            sl.addWidget(b)
-        sl.addStretch(1)
-        pb = QToolButton()
-        pb.setDefaultAction(self.a["props_panel"])
-        pb.setIconSize(QSize(20, 20))
-        sl.addWidget(pb)
-        wl.addWidget(strip)
 
         self.splitter = QSplitter(Qt.Horizontal)
         self.splitter.setChildrenCollapsible(False)
         self.splitter.setHandleWidth(1)
+        self.side_box = QWidget()
+        self.side_box.setObjectName("SidePanel")
+        self.side_box.setAttribute(Qt.WA_StyledBackground, True)
+        self.side_box.setMinimumWidth(200)
+        sbl = QVBoxLayout(self.side_box)
+        sbl.setContentsMargins(0, 0, 0, 0)
+        sbl.setSpacing(0)
+        side_head = QWidget()
+        side_head.setObjectName("SideHead")
+        side_head.setAttribute(Qt.WA_StyledBackground, True)
+        shl = QHBoxLayout(side_head)
+        shl.setContentsMargins(6, 6, 6, 6)
+        shl.setSpacing(2)
+        self._side_buttons = {}
+        for key, text, ic in (("thumbs", "Páginas", "view-grid-outline"), ("outline", "Marcadores", "bookmark-outline"),
+                              ("comments", "Comentarios", "comment-text-multiple-outline"),
+                              ("search", "Buscar", "magnify")):
+            b = QToolButton()
+            b.setObjectName("SideTab")
+            b.setCheckable(True)
+            b.setToolTip(text)
+            b.setIconSize(QSize(22, 22))
+            b.setCursor(Qt.PointingHandCursor)
+            b.setFocusPolicy(Qt.NoFocus)
+            icons.bind(b, ic)
+            b.clicked.connect(lambda _=False, k=key: self.show_side(k))
+            shl.addWidget(b)
+            self._side_buttons[key] = b
+        shl.addStretch(1)
+        hide = QToolButton()
+        hide.setObjectName("SideTab")
+        hide.setToolTip("Ocultar el panel (vuelve a mostrarlo en Ver → Panel lateral)")
+        hide.setIconSize(QSize(20, 20))
+        hide.setFocusPolicy(Qt.NoFocus)
+        icons.bind(hide, "chevron-double-left")
+        hide.clicked.connect(lambda: self.toggle_side_panel(False))
+        shl.addWidget(hide)
+        sbl.addWidget(side_head)
         self.side_stack = QStackedWidget()
-        self.side_stack.setObjectName("SidePanel")
-        self.side_stack.setAttribute(Qt.WA_StyledBackground, True)
-        self.side_stack.setMinimumWidth(190)
+        sbl.addWidget(self.side_stack, 1)
         self.thumbs = ThumbnailsPanel()
         self.outline = OutlinePanel()
         self.comments = CommentsPanel()
@@ -278,7 +317,7 @@ class MainWindow(QMainWindow):
         self.comments.deleteRequested.connect(self._delete_annot)
         self.search_panel.resultActivated.connect(self._goto_search)
         self.search_panel.resultsChanged.connect(self._search_marks)
-        self.splitter.addWidget(self.side_stack)
+        self.splitter.addWidget(self.side_box)
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName("DocTabs")
@@ -298,159 +337,168 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(work)
         self.work = work
 
-    def _build_ribbon(self):
-        r = self.ribbon
+    SECTIONS = [
+        ("home", "Inicio", "home-outline", "Inicio", "Abrir, guardar, imprimir y deshacer.",
+         "Abre un PDF con «Abrir» (o arrástralo a la ventana) y elige qué hacer en el menú de la izquierda: "
+         "Comentar, Editar, Páginas, Firmar…"),
+        ("view", "Ver", "eye-outline", "Ver", "Moverte por el documento, acercar y buscar.",
+         "Usa la rueda del ratón para bajar y Ctrl + rueda para acercar. «Seleccionar» es el modo normal."),
+        ("comment", "Comentar", "comment-edit-outline", "Comentar", "Resaltar, notas, dibujos y sellos.",
+         "Elige una herramienta y úsala sobre la página. Pulsa «Seleccionar» para volver al modo normal."),
+        ("edit", "Editar", "pencil-outline", "Editar", "Cambiar el texto y las imágenes del PDF.",
+         "«Editar texto»: haz clic en un párrafo y escribe. Clic fuera o Ctrl+Intro para aplicar; Esc para cancelar."),
+        ("pages", "Páginas", "file-document-multiple-outline", "Páginas", "Girar, quitar, añadir, unir y dividir.",
+         "Selecciona páginas en las miniaturas de la izquierda (Ctrl o Mayús para varias) y pulsa un botón. "
+         "Arrastra las miniaturas para cambiar el orden."),
+        ("forms", "Formularios", "form-select", "Formularios", "Rellenar y crear campos.",
+         "Para rellenar, pulsa «Seleccionar» y haz clic en los campos. Para crear un campo, elige el tipo y dibújalo."),
+        ("sign", "Firmar", "draw-pen", "Firmar", "Firma manuscrita o con certificado digital.",
+         "«Firmar»: dibuja o escribe tu firma y colócala con un clic. «Firma digital» usa tu certificado (.pfx/.p12)."),
+        ("convert", "Convertir", "swap-horizontal-circle-outline", "Convertir", "A Word, Excel, imágenes y OCR.",
+         "Convierte el PDF abierto a otros formatos o crea un PDF nuevo. «Reconocer texto» lee documentos escaneados."),
+    ]
+
+    def _build_tasks(self):
         a = self.a
-        # menú Archivo
-        fm = QMenu(self)
-        for k in ("new", "open"):
-            fm.addAction(a[k])
-        self.recent_menu = fm.addMenu(icons.icon("history"), "Recientes")
+        ta = self.task_area
+        rail = self.rail
+        self._section_hints = []
+        for key, text, ic, title, sub, hint in self.SECTIONS:
+            rail.add_section(text, ic, sub)
+            self._section_hints.append(hint)
+        rail.add_bottom(a["theme_toggle"], "theme-light-dark")
+        rail.add_bottom(a["settings"], "cog-outline")
+        rail.sectionChanged.connect(self.set_section)
+        pages = {key: ta.add_page(title, sub) for key, _t, _i, title, sub, _h in self.SECTIONS}
+
+        # cabecera: accesos rápidos
+        for k in ("undo", "redo", "save"):
+            self.header.add_quick(a[k])
+
+        # menús auxiliares
+        self.recent_menu = QMenu(self)
         self.recent_menu.aboutToShow.connect(self._fill_recent)
-        fm.addSeparator()
-        for k in ("save", "save_as"):
-            fm.addAction(a[k])
-        exp = fm.addMenu(icons.icon("file-export-outline"), "Exportar como")
-        for k in ("to_word", "to_excel", "to_images", "to_text"):
-            exp.addAction(a[k])
-        fm.addSeparator()
-        for k in ("print", "props"):
-            fm.addAction(a[k])
-        fm.addSeparator()
-        fm.addAction(a["close"])
-        fm.addAction(a["settings"])
-        fm.addAction(a["about"])
-        fm.addSeparator()
-        fm.addAction(a["quit"])
-        r.set_file_menu(fm)
-        for k in ("save", "undo", "redo", "theme_toggle"):
-            r.add_quick(a[k])
-
-        # Inicio
-        t = r.add_tab("Inicio")
-        g = t.add_group("Archivo")
-        g.add_large(a["open"])
-        g.add_large(a["save"])
-        g.add_small_column([a["save_as"], a["print"], a["props"]])
-        g = t.add_group("Herramientas")
-        g.add_large(a["tool_select"])
-        g.add_large(a["tool_hand"])
-        g = t.add_group("Zoom")
-        g.add_small_column([a["zoom_in"], a["zoom_out"], a["actual_size"]])
-        g.add_small_column([a["fit_width"], a["fit_page"]])
-        g = t.add_group("Buscar")
-        g.add_large(a["find"])
-        g = t.add_group("Historial")
-        g.add_small_column([a["undo"], a["redo"]])
-
-        # Comentar
-        t = r.add_tab("Comentar")
-        g = t.add_group("Marcar texto")
-        g.add_large(a["tool_highlight"])
-        g.add_large(a["tool_underline"])
-        g.add_large(a["tool_strike"])
-        g.add_small_column([a["tool_squiggly"]])
-        g = t.add_group("Notas")
-        g.add_large(a["tool_note"])
-        g.add_large(a["tool_freetext"])
-        g = t.add_group("Dibujo")
-        g.add_large(a["tool_ink"])
-        g.add_small_column([a["tool_rect"], a["tool_ellipse"]])
-        g.add_small_column([a["tool_line"], a["tool_arrow"]])
-        g = t.add_group("Sellos")
         self.stamp_menu = QMenu(self)
         self._fill_stamp_menu()
-        g.add_large(a["stamp"], self.stamp_menu)
-        g = t.add_group("Gestionar")
-        g.add_large(a["comments_panel"])
-        g.add_large(a["flatten_annots"])
-
-        # Editar
-        t = r.add_tab("Editar")
-        g = t.add_group("Texto")
-        g.add_large(a["tool_edittext"])
-        g.add_large(a["tool_addtext"])
-        g = t.add_group("Imágenes")
-        g.add_large(a["tool_editimage"])
-        g.add_large(a["add_image"])
-        g = t.add_group("Página")
-        g.add_large(a["tool_whiteout"])
-        g.add_large(a["watermark"])
-        g.add_large(a["page_numbers"])
-
-        # Páginas
-        t = r.add_tab("Páginas")
-        g = t.add_group("Insertar")
-        g.add_large(a["insert_blank"])
-        g.add_large(a["insert_file"])
-        g = t.add_group("Organizar")
-        g.add_small_column([a["rotate_left"], a["rotate_right"]])
-        g.add_small_column([a["duplicate"], a["delete_pages"]])
-        g = t.add_group("Documento")
-        g.add_large(a["extract"])
-        g.add_large(a["split"])
-        g.add_large(a["merge"])
-        g = t.add_group("Recortar")
-        g.add_large(a["crop_draw"])
-        g.add_small_column([a["crop_margins"]])
-
-        # Formularios
-        t = r.add_tab("Formularios")
-        g = t.add_group("Crear campos")
-        g.add_large(a["tool_field_text"])
-        g.add_small_column([a["tool_field_checkbox"], a["tool_field_radio"]])
-        g.add_small_column([a["tool_field_combo"], a["tool_field_list"]])
-        g.add_large(a["tool_field_signature"])
-        g = t.add_group("Rellenar")
-        g.add_large(a["tool_select"])
-        g.add_large(a["reset_form"])
-        g = t.add_group("Finalizar")
-        g.add_large(a["flatten_form"])
-
-        # Firmar
-        t = r.add_tab("Firmar")
-        g = t.add_group("Firma manuscrita")
         self.sign_menu = QMenu(self)
         self.sign_menu.aboutToShow.connect(self._fill_sign_menu)
-        g.add_large(a["sign_hand"], self.sign_menu)
-        g.add_large(a["insert_date"])
-        g.add_large(a["my_signatures"])
-        g = t.add_group("Certificado digital")
-        g.add_large(a["sign_digital"])
-        g.add_large(a["verify_sigs"])
-        g.add_small_column([a["create_cert"]])
-
-        # Convertir
-        t = r.add_tab("Convertir")
-        g = t.add_group("Exportar PDF a")
+        export = QMenu("Exportar como", self)
+        export.setIcon(icons.icon("file-export-outline"))
         for k in ("to_word", "to_excel", "to_images", "to_text"):
-            g.add_large(a[k])
-        g = t.add_group("Crear PDF")
-        g.add_large(a["from_images"])
-        g.add_large(a["from_office"])
-        g.add_large(a["merge"])
+            export.addAction(a[k])
+        theme_menu = QMenu("Tema", self)
+        theme_menu.setIcon(icons.icon("theme-light-dark"))
+        for k in ("theme_light", "theme_dark", "theme_system"):
+            theme_menu.addAction(a[k])
 
-        # Herramientas
-        t = r.add_tab("Herramientas")
-        g = t.add_group("Reconocimiento de texto (OCR)")
-        g.add_large(a["ocr"])
-        g.add_large(a["ocr_region"])
-        g = t.add_group("Documento")
-        g.add_large(a["props"])
-        g.add_large(a["flatten_annots"])
+        p = pages["home"]
+        p.add(a["open"], self.recent_menu, split=True)
+        p.add(a["save"])
+        p.add(a["save_as"])
+        p.add(a["print"])
+        p.add_separator()
+        p.add(a["undo"])
+        p.add(a["redo"])
+        p.add(a["find"])
+        p.add_more([a["new"], export, None, a["props"], a["close"], None, a["settings"], a["help_keys"],
+                    a["about"], None, a["quit"]])
 
-        # Vista
-        t = r.add_tab("Vista")
-        g = t.add_group("Zoom")
-        g.add_small_column([a["zoom_in"], a["zoom_out"], a["actual_size"]])
-        g.add_small_column([a["fit_width"], a["fit_page"]])
-        g = t.add_group("Paneles")
-        g.add_small_column([a["side_thumbs"], a["side_outline"], a["side_comments"]])
-        g.add_small_column([a["side_search"], a["props_panel"]])
-        g = t.add_group("Tema")
-        g.add_small_column([a["theme_light"], a["theme_dark"], a["theme_system"]])
-        g = t.add_group("Ventana")
-        g.add_large(a["fullscreen"])
+        p = pages["view"]
+        p.add(a["tool_select"])
+        p.add(a["tool_hand"])
+        p.add_separator()
+        p.add(a["zoom_in"])
+        p.add(a["zoom_out"])
+        p.add(a["fit_width"])
+        p.add(a["fit_page"])
+        p.add_separator()
+        p.add(a["side_toggle"])
+        p.add(a["find"])
+        p.add(a["fullscreen"])
+        p.add_more([a["actual_size"], None, a["side_thumbs"], a["side_outline"], a["side_comments"],
+                    a["props_panel"], None, theme_menu])
+
+        p = pages["comment"]
+        p.add(a["tool_select"])
+        p.add_separator()
+        p.add(a["tool_highlight"])
+        p.add(a["tool_underline"])
+        p.add(a["tool_strike"])
+        p.add(a["tool_note"])
+        p.add(a["tool_freetext"])
+        p.add(a["tool_ink"])
+        p.add_menu("Formas", "shape-outline", [a["tool_rect"], a["tool_ellipse"], a["tool_line"], a["tool_arrow"]],
+                   "Rectángulos, elipses, líneas y flechas")
+        p.add(a["stamp"], self.stamp_menu, split=True)
+        p.add_more([a["tool_squiggly"], None, a["comments_panel"], a["flatten_annots"]])
+
+        p = pages["edit"]
+        p.add(a["tool_select"])
+        p.add_separator()
+        p.add(a["tool_edittext"])
+        p.add(a["tool_addtext"])
+        p.add(a["tool_editimage"])
+        p.add(a["add_image"])
+        p.add(a["tool_whiteout"])
+        p.add_more([a["watermark"], a["page_numbers"]])
+
+        p = pages["pages"]
+        p.add(a["rotate_left"])
+        p.add(a["rotate_right"])
+        p.add(a["delete_pages"])
+        p.add_separator()
+        p.add(a["insert_blank"])
+        p.add(a["insert_file"])
+        p.add(a["extract"])
+        p.add_separator()
+        p.add(a["merge"])
+        p.add(a["split"])
+        p.add_more([a["duplicate"], None, a["crop_draw"], a["crop_margins"], None, a["watermark"],
+                    a["page_numbers"]])
+
+        p = pages["forms"]
+        p.add(a["tool_select"])
+        p.add_separator()
+        p.add(a["tool_field_text"])
+        p.add(a["tool_field_checkbox"])
+        p.add(a["tool_field_radio"])
+        p.add(a["tool_field_combo"])
+        p.add(a["tool_field_signature"])
+        p.add_more([a["tool_field_list"], None, a["reset_form"], a["flatten_form"]])
+
+        p = pages["sign"]
+        p.add(a["sign_hand"], self.sign_menu, split=True)
+        p.add(a["insert_date"])
+        p.add(a["my_signatures"])
+        p.add_separator()
+        p.add(a["sign_digital"])
+        p.add(a["verify_sigs"])
+        p.add_more([a["create_cert"]])
+
+        p = pages["convert"]
+        for k in ("to_word", "to_excel", "to_images", "to_text"):
+            p.add(a[k])
+        p.add_separator()
+        p.add(a["ocr"])
+        p.add_separator()
+        p.add(a["from_images"])
+        p.add(a["from_office"])
+        p.add_more([a["ocr_region"], a["merge"]])
+        self.set_section(0)
+
+    def set_section(self, idx: int):
+        idx = max(0, min(idx, self.rail.count() - 1))
+        self.rail.set_current(idx)
+        self.task_area.set_current(idx)
+        self.task_area.set_hint(self._section_hints[idx])
+        if self.SECTIONS[idx][0] == "pages" and self.current_tab() is not None:
+            self.show_side("thumbs")
+
+    def section_index(self, key: str) -> int:
+        for i, sec in enumerate(self.SECTIONS):
+            if sec[0] == key:
+                return i
+        return 0
 
     def _build_statusbar(self):
         sb = self.statusBar()
@@ -466,7 +514,7 @@ class MainWindow(QMainWindow):
         def tb(icon_name, tip, slot):
             b = QToolButton()
             icons.bind(b, icon_name)
-            b.setIconSize(QSize(16, 16))
+            b.setIconSize(QSize(20, 20))
             b.setToolTip(tip)
             b.setAutoRaise(True)
             b.clicked.connect(slot)
@@ -499,7 +547,7 @@ class MainWindow(QMainWindow):
         for key in ("fit_width", "fit_page"):
             b = QToolButton()
             b.setDefaultAction(self.a[key])
-            b.setIconSize(QSize(16, 16))
+            b.setIconSize(QSize(20, 20))
             b.setAutoRaise(True)
             nl.addWidget(b)
         sb.addPermanentWidget(nav)
@@ -533,11 +581,11 @@ class MainWindow(QMainWindow):
         has = tab is not None
         for a in self._doc_actions:
             a.setEnabled(has)
-        self.stack.setCurrentWidget(self.work if has else self.welcome)
+        self.stack.setCurrentWidget(self.work if has else self.welcome_scroll)
         self.nav_widget.setVisible(has)
         if not has:
             self.setWindowTitle(APP_NAME)
-            self.ribbon.title_label.setText("")
+            self.header.title_label.setText("")
             self.welcome.refresh()
             return
         m = tab.model
@@ -548,7 +596,7 @@ class MainWindow(QMainWindow):
         self.a["save"].setEnabled(True)
         title = tab.title_text()
         self.setWindowTitle(f"{title} — {APP_NAME}")
-        self.ribbon.title_label.setText(m.path or m.title)
+        self.header.title_label.setText(m.path or m.title)
         idx = self.tabs.indexOf(tab)
         self.tabs.setTabText(idx, title)
         self.tabs.setTabToolTip(idx, m.path or m.title)
@@ -628,6 +676,15 @@ class MainWindow(QMainWindow):
 
     # =================================================================== abrir / guardar
     def _welcome_action(self, key: str):
+        tasks = {"task_edit": ("edit", "edittext"), "task_sign": ("sign", None), "task_fill": ("forms", "select")}
+        if key in tasks:
+            if not self.open_dialog():
+                return
+            section, tool = tasks[key]
+            self.set_section(self.section_index(section))
+            if tool:
+                self.set_tool(tool)
+            return
         {"new": self.new_blank, "merge": self.merge_files, "images": self.images_to_pdf,
          "office": self.office_to_pdf, "ocr_file": self._ocr_from_welcome}[key]()
 
@@ -803,7 +860,7 @@ class MainWindow(QMainWindow):
         s.set("win/splitter", self.splitter.saveState())
         s.set("win/side", self._side_key or "")
         s.set("win/props", self.props.isVisible())
-        s.set("win/ribbon_tab", self.ribbon.current())
+        s.set("win/section", self.rail.current())
         s.sync()
         ev.accept()
 
@@ -816,13 +873,14 @@ class MainWindow(QMainWindow):
         if isinstance(sp, (QByteArray, bytes)) and sp:
             self.splitter.restoreState(sp)
         self._side_key = None
+        self._last_side = "thumbs"
         side = s.get("win/side", "thumbs")
         if side:
             self.show_side(side)
         else:
-            self.side_stack.hide()
+            self.side_box.hide()
         self.show_properties_panel(s.get("win/props", True, bool))
-        self.ribbon.set_current(min(s.get("win/ribbon_tab", 0, int), self.ribbon.body.count() - 1))
+        self.set_section(0)
 
     def reopen_session(self):
         if settings().get("ui/reopen", False, bool):
@@ -910,7 +968,7 @@ class MainWindow(QMainWindow):
             tab.view.set_tool(tool)
             tab.view.setFocus()
             if tool.hint:
-                self.show_status(tool.hint)
+                self.task_area.set_hint(tool.hint)
         if name in PROPS_KEY:
             self.props.show_tool(PROPS_KEY[name])
             if not self.props.isVisible() and settings().get("win/props_auto", True, bool):
@@ -1698,17 +1756,43 @@ class MainWindow(QMainWindow):
                    "search": self.search_panel}
         self._side_key = key
         self.side_stack.setCurrentWidget(widgets[key])
-        self.side_stack.show()
+        self.side_box.show()
         for k in widgets:
             self.a[f"side_{k}"].setChecked(k == key)
+            self._side_buttons[k].setChecked(k == key)
+        self.a["side_toggle"].setChecked(True)
 
     def toggle_side(self, key: str):
-        if self.side_stack.isVisible() and self._side_key == key:
-            self.side_stack.hide()
-            self.a[f"side_{key}"].setChecked(False)
-            self._side_key = None
+        if self.side_box.isVisible() and self._side_key == key:
+            self.toggle_side_panel(False)
         else:
             self.show_side(key)
+
+    def toggle_side_panel(self, visible=None):
+        if visible is None:
+            visible = not self.side_box.isVisible()
+        if visible:
+            self.show_side(self._side_key or self._last_side or "thumbs")
+            return
+        if self._side_key:
+            self._last_side = self._side_key
+        self.side_box.hide()
+        for k in ("thumbs", "outline", "comments", "search"):
+            self.a[f"side_{k}"].setChecked(False)
+        self.a["side_toggle"].setChecked(False)
+        self._side_key = None
+
+    def show_shortcuts(self):
+        rows = [("Abrir / Guardar / Guardar como", "Ctrl+O / Ctrl+S / Ctrl+Mayús+S"),
+                ("Deshacer / Rehacer", "Ctrl+Z / Ctrl+Y"), ("Buscar", "Ctrl+F (siguiente: F3)"),
+                ("Acercar / Alejar / Ajustar al ancho", "Ctrl++ / Ctrl+- / Ctrl+0"),
+                ("Seleccionar / Mano", "Ctrl+1 / Ctrl+2"), ("Imprimir", "Ctrl+P"), ("Cerrar documento", "Ctrl+W"),
+                ("Al editar texto: aplicar / cancelar", "Ctrl+Intro / Esc"),
+                ("Al editar texto: negrita / cursiva / subrayado", "Ctrl+B / Ctrl+I / Ctrl+U"),
+                ("Pantalla completa", "F11")]
+        html = "<table cellspacing='0' cellpadding='5'>" + "".join(
+            f"<tr><td>{a}</td><td><b>{b}</b></td></tr>" for a, b in rows) + "</table>"
+        QMessageBox.information(self, "Atajos de teclado", html)
 
     def show_properties_panel(self, visible):
         if visible is None:

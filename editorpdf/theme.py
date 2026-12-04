@@ -144,46 +144,53 @@ def _stylesheet(c: Colors) -> str:
     a = _arrow_files(c)
     return f"""
 * {{ outline: none; }}
-QWidget {{ font-size: 9pt; }}
+QWidget {{ font-size: 10pt; }}
 QMainWindow, QDialog {{ background: {c.bg}; }}
 QToolTip {{ background: {c.tooltip_bg}; color: {c.tooltip_text}; border: none;
            padding: 6px 8px; border-radius: 6px; }}
 
-/* ---------- Cinta de opciones ---------- */
-#RibbonHeader {{ background: {c.header_bg}; border: none; }}
-#RibbonBody {{ background: {c.panel}; border-bottom: 1px solid {c.border}; }}
-#RibbonTabBar {{ background: transparent; }}
-#RibbonTabBar QPushButton {{ background: transparent; border: none; color: {c.header_muted};
-    padding: 9px 14px 6px 14px; font-weight: 600; border-bottom: 3px solid transparent; }}
-#RibbonTabBar QPushButton:hover {{ color: {c.header_text}; background: {c.header_hover}; }}
-#RibbonTabBar QPushButton:checked {{ color: {c.header_text}; border-bottom: 3px solid {c.brand2}; }}
-#FileButton {{ background: {c.brand3}; color: #ffffff; border: none; border-radius: 6px;
-    padding: 5px 16px; font-weight: 700; margin: 5px 8px 5px 8px; }}
-#FileButton:hover {{ background: #a90b6d; }}
-#FileButton:pressed {{ background: #8e095b; }}
-#FileButton::menu-indicator {{ image: none; width: 0; }}
-#QuickButton {{ background: transparent; border: none; border-radius: 6px; padding: 4px; }}
+/* ---------- Cabecera corporativa ---------- */
+#AppHeader {{ background: {c.header_bg}; border: none; }}
+#AppName {{ color: {c.header_text}; font-size: 12pt; font-weight: 700; }}
+#DocTitle {{ color: {c.header_muted}; padding-left: 10px; }}
+#QuickButton {{ background: transparent; border: none; border-radius: 8px; padding: 5px 10px;
+    color: {c.header_text}; font-weight: 600; }}
 #QuickButton:hover {{ background: {c.header_hover}; }}
-#QuickButton:disabled {{ background: transparent; }}
-#AppTitle {{ color: {c.header_muted}; padding: 0 12px; }}
-#RibbonGroup {{ background: transparent; }}
-#RibbonGroupLabel {{ color: {c.muted}; font-size: 8pt; padding: 0 0 2px 0; }}
-#RibbonSeparator {{ background: {c.border}; border: none; max-width: 1px; min-width: 1px; margin: 8px 6px; }}
-QToolButton#RibbonButton {{ background: transparent; border: 1px solid transparent; border-radius: 6px;
-    padding: 3px 4px; color: {c.text}; }}
-QToolButton#RibbonButton:hover {{ background: {c.hover}; }}
-QToolButton#RibbonButton:pressed {{ background: {c.pressed}; }}
-QToolButton#RibbonButton:checked {{ background: {c.accent_soft}; border: 1px solid {c.accent}; color: {c.text}; }}
-QToolButton#RibbonButton:disabled {{ color: {c.muted}; }}
-QToolButton#RibbonButton::menu-indicator {{ image: none; width: 0; }}
-QToolButton#RibbonButton[popupMode="1"] {{ padding-right: 4px; }}
+#QuickButton:disabled {{ color: {c.header_muted}; background: transparent; }}
+
+/* ---------- Menú de secciones ---------- */
+#NavRail {{ background: {c.panel}; border-right: 1px solid {c.border}; }}
+QToolButton#NavButton {{ background: transparent; border: none; border-radius: 12px; color: {c.muted};
+    font-size: 9pt; font-weight: 600; padding: 6px 2px 4px 2px; }}
+QToolButton#NavButton:hover {{ background: {c.hover}; color: {c.text}; }}
+QToolButton#NavButton:checked {{ background: {c.accent_soft}; color: {c.accent}; }}
+
+/* ---------- Botones grandes de la sección ---------- */
+#TaskArea {{ background: {c.panel}; border-bottom: 1px solid {c.border}; }}
+#TaskButtons, #TaskScroll, #TaskScroll > QWidget > QWidget {{ background: transparent; }}
+#TaskTitle {{ color: {c.accent}; font-size: 15pt; font-weight: 700; }}
+#TaskSubtitle {{ color: {c.muted}; font-size: 9pt; }}
+#TaskSeparator {{ background: {c.border}; border: none; }}
+QToolButton#TaskButton {{ background: transparent; border: 1px solid transparent; border-radius: 12px;
+    padding: 6px 8px 5px 8px; color: {c.text}; font-weight: 600; }}
+QToolButton#TaskButton:hover {{ background: {c.hover}; border: 1px solid {c.border}; }}
+QToolButton#TaskButton:pressed {{ background: {c.pressed}; }}
+QToolButton#TaskButton:checked {{ background: {c.accent_soft}; border: 1px solid {c.accent}; color: {c.accent}; }}
+QToolButton#TaskButton:disabled {{ color: {c.muted}; }}
+QToolButton#TaskButton::menu-indicator {{ image: none; width: 0; }}
+QToolButton#TaskButton[popupMode="1"] {{ padding-right: 18px; }}
+QToolButton#TaskButton::menu-button {{ border: none; width: 16px; border-top-right-radius: 12px;
+    border-bottom-right-radius: 12px; }}
+QToolButton#TaskButton::menu-button:hover {{ background: {c.pressed}; }}
+QToolButton#TaskButton::menu-arrow {{ image: url({a["down"]}); width: 10px; height: 10px; }}
+#HintBar {{ background: {c.panel_alt}; border-bottom: 1px solid {c.border}; border-left: 4px solid {c.brand2}; }}
+#HintText {{ color: {c.text}; font-size: 10pt; }}
 
 /* ---------- Barra lateral ---------- */
-#SideStrip {{ background: {c.panel}; border-right: 1px solid {c.border}; }}
-#SideStrip QToolButton {{ background: transparent; border: none; border-radius: 8px; padding: 6px; margin: 2px 4px; }}
-#SideStrip QToolButton:hover {{ background: {c.hover}; }}
-#SideStrip QToolButton:checked {{ background: {c.accent_soft}; border-left: 3px solid {c.brand2};
-    border-top-left-radius: 0; border-bottom-left-radius: 0; }}
+#SideHead {{ background: {c.panel}; border-bottom: 1px solid {c.border}; }}
+QToolButton#SideTab {{ background: transparent; border: none; border-radius: 8px; padding: 6px; }}
+QToolButton#SideTab:hover {{ background: {c.hover}; }}
+QToolButton#SideTab:checked {{ background: {c.accent_soft}; }}
 #SidePanel, #PropsPanel {{ background: {c.panel}; }}
 #SidePanel {{ border-right: 1px solid {c.border}; }}
 #PropsPanel {{ border-left: 1px solid {c.border}; }}
@@ -276,12 +283,14 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QSplitter::handle {{ background: transparent; }}
 
 /* ---------- Pantalla de inicio ---------- */
-#Welcome {{ background: {c.bg}; }}
+#Welcome, #WelcomeScroll {{ background: {c.bg}; }}
 #WelcomeCard {{ background: {c.panel}; border: 1px solid {c.border}; border-radius: 14px; }}
-#WelcomeTitle {{ font-size: 20pt; font-weight: 700; color: {c.accent}; }}
+#WelcomeTitle {{ font-size: 22pt; font-weight: 700; color: {c.accent}; }}
 #WelcomeBar {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {c.brand}, stop:0.34 {c.brand}, stop:0.34 {c.brand2}, stop:0.67 {c.brand2}, stop:0.67 {c.brand3}, stop:1 {c.brand3}); min-height: 4px; max-height: 4px; border: none; border-radius: 2px; }}
-#WelcomeSubtitle {{ color: {c.muted}; font-size: 10pt; }}
-#ActionTile {{ background: {c.panel_alt}; border: 1px solid {c.border}; border-radius: 10px; text-align: left; padding: 10px 12px; }}
+#WelcomeSubtitle {{ color: {c.muted}; font-size: 11pt; }}
+#WelcomeQuestion {{ color: {c.text}; font-size: 13pt; font-weight: 700; }}
+#ActionTile {{ background: {c.panel_alt}; border: 1px solid {c.border}; border-radius: 14px; text-align: left;
+    padding: 0; min-height: 76px; max-height: 76px; }}
 #ActionTile:hover {{ border: 1px solid {c.accent}; background: {c.accent_soft}; }}
 #RecentList {{ background: transparent; }}
 #RecentList::item {{ padding: 7px 6px; }}

@@ -120,6 +120,10 @@ class DocumentTab(QWidget):
     def status(self, msg: str):
         self.win.show_status(msg)
 
+    def hint(self, msg: str):
+        """Ayuda de la herramienta activa (línea de ayuda bajo los botones)."""
+        self.win.task_area.set_hint(msg)
+
     def selection_changed(self, sel):
         self.win.on_selection_changed(self, sel)
 

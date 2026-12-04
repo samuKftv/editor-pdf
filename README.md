@@ -22,6 +22,11 @@ Requisitos: Windows 10 u 11 de 64 bits. No necesita conexión a internet ni cuen
 
 ## Funciones
 
+**Fácil de usar**
+- Interfaz por tareas con botones grandes y con nombre: menú a la izquierda (Inicio, Ver, Comentar, Editar, Páginas, Formularios, Firmar y Convertir) y, arriba, los botones de cada sección.
+- Una línea de ayuda explica en todo momento qué hacer con la herramienta elegida.
+- Pantalla de inicio con las tareas más habituales: editar el texto, firmar, rellenar un formulario, unir PDF, fotos a PDF…
+
 **Ver y navegar**
 - Pestañas para varios documentos, miniaturas, marcadores (índice editable), lista de comentarios y búsqueda con resaltado.
 - Zoom, ajuste al ancho o a la página, pantalla completa, tema claro/oscuro (o según Windows) con colores corporativos (índigo, turquesa y magenta).
