@@ -188,7 +188,10 @@ class FontChoice:
         try:
             if self.fitz_font is not None:
                 return self.fitz_font.text_length(text, fontsize=size)
-            return fitz.get_text_length(text, fontname=base14_for(self.generic, bold, italic), fontsize=size)
+            w = fitz.get_text_length(text, fontname=base14_for(self.generic, bold, italic), fontsize=size)
+            # sin fuente propia, el HTML usa las fuentes internas de MuPDF: la «serif» (Charis SIL)
+            # es algo más ancha que Times
+            return w * 1.12 if self.generic == "serif" else w
         except Exception:  # noqa: BLE001
             return len(text) * size * 0.5
 

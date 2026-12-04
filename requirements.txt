@@ -8,3 +8,4 @@ cryptography==51.0.0
 pdf2docx==0.5.13
 opencv-python-headless==5.1.0.95
 openpyxl==3.1.5
+spylls==0.1.7

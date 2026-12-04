@@ -148,6 +148,14 @@ class PdfView(QGraphicsView):
         self._search_current: tuple[int, int] | None = None
         self._selection_marks: dict[int, list[QRectF]] = {}
         self._first_layout = True
+        # reglas y cuadrícula
+        from .rulers import PT_PER_CM, Ruler, RulerCorner
+        self.grid_visible = False
+        self.grid_step = PT_PER_CM / 2.0    # 5 mm
+        self.rulers_visible = False
+        self._hruler = Ruler(self, True)
+        self._vruler = Ruler(self, False)
+        self._corner = RulerCorner(self)
 
         self._render_timer = QTimer(self)
         self._render_timer.setSingleShot(True)
@@ -156,6 +164,10 @@ class PdfView(QGraphicsView):
 
         self.verticalScrollBar().valueChanged.connect(self._on_scrolled)
         self.horizontalScrollBar().valueChanged.connect(self._on_scrolled)
+        self.verticalScrollBar().valueChanged.connect(self._update_rulers)
+        self.horizontalScrollBar().valueChanged.connect(self._update_rulers)
+        self.zoomChanged.connect(self._update_rulers)
+        self.currentPageChanged.connect(self._update_rulers)
 
         model.pagesChanged.connect(self.invalidate_pages)
         model.structureChanged.connect(self.rebuild)
@@ -212,8 +224,55 @@ class PdfView(QGraphicsView):
     def max_page_width(self) -> float:
         return max((p.w for p in self.pages), default=595.0)
 
+    # ------------------------------------------------------------------ reglas y cuadrícula
+    def set_rulers_visible(self, on: bool):
+        from .rulers import RULER
+        self.rulers_visible = bool(on)
+        m = RULER if on else 0
+        self.setViewportMargins(m, m, 0, 0)
+        for w in (self._hruler, self._vruler, self._corner):
+            w.setVisible(self.rulers_visible)
+        self._layout_rulers()
+
+    def set_grid_visible(self, on: bool):
+        self.grid_visible = bool(on)
+        self.viewport().update()
+
+    def _layout_rulers(self):
+        from .rulers import RULER
+        if not self.rulers_visible:
+            return
+        vp = self.viewport().geometry()
+        self._hruler.setGeometry(vp.left(), vp.top() - RULER, vp.width(), RULER)
+        self._vruler.setGeometry(vp.left() - RULER, vp.top(), RULER, vp.height())
+        self._corner.setGeometry(vp.left() - RULER, vp.top() - RULER, RULER, RULER)
+        self._update_rulers()
+
+    def _update_rulers(self, *_):
+        if self.rulers_visible:
+            self._hruler.update()
+            self._vruler.update()
+
+    def set_ruler_span(self, pno: int, local: QRectF | None):
+        """Resalta en las reglas la zona que ocupa `local` (párrafo que se mueve o se edita)."""
+        if local is None or pno < 0 or pno >= len(self.pages):
+            self._hruler.span = self._vruler.span = None
+        else:
+            a = self.mapFromScene(self.pages[pno].pos() + local.topLeft())
+            b = self.mapFromScene(self.pages[pno].pos() + local.bottomRight())
+            self._hruler.span = (float(a.x()), float(b.x()))
+            self._vruler.span = (float(a.y()), float(b.y()))
+        self._update_rulers()
+
+    def drawForeground(self, painter, rect):
+        super().drawForeground(painter, rect)
+        if self.grid_visible:
+            from .rulers import draw_grid
+            draw_grid(self, painter, rect)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._layout_rulers()
         if self.fit_mode:
             self._apply_fit(keep_anchor=True)
         self.schedule_render()
@@ -614,6 +673,11 @@ class PdfView(QGraphicsView):
         super().mousePressEvent(ev)
 
     def mouseMoveEvent(self, ev):
+        if self.rulers_visible:
+            pos = ev.position()
+            self._hruler.marker = pos.x()
+            self._vruler.marker = pos.y()
+            self._update_rulers()
         if self._editor_mouse:
             super().mouseMoveEvent(ev)
             return

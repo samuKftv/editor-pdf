@@ -53,13 +53,15 @@ class _KeyFilter(QObject):
         self.editor = editor
 
     _FORMAT_KEYS = (Qt.Key_B, Qt.Key_I, Qt.Key_U)
+    _ARROWS = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, -1), Qt.Key_Down: (0, 1)}
 
     def _is_format_key(self, ev) -> bool:
         mods = ev.modifiers() & ~Qt.KeypadModifier
         return mods == Qt.ControlModifier and ev.key() in self._FORMAT_KEYS
 
     def eventFilter(self, obj, ev):
-        if ev.type() == QEvent.ShortcutOverride and (self._is_format_key(ev) or ev.key() == Qt.Key_Escape):
+        if ev.type() == QEvent.ShortcutOverride and (self._is_format_key(ev) or ev.key() == Qt.Key_Escape or (
+                ev.modifiers() & Qt.AltModifier and ev.key() in self._ARROWS)):
             ev.accept()  # que no los capture ningún atajo de la ventana
             return True
         if ev.type() == QEvent.KeyPress:
@@ -73,6 +75,12 @@ class _KeyFilter(QObject):
             if ev.key() in (Qt.Key_Return, Qt.Key_Enter) and ev.modifiers() & Qt.ControlModifier:
                 self.editor.commitRequested.emit()
                 return True
+            if ev.modifiers() & Qt.AltModifier and ev.key() in self._ARROWS:
+                # Alt + flechas: mover el párrafo (Mayús: 10 puntos)
+                step = 10.0 if ev.modifiers() & Qt.ShiftModifier else 1.0
+                dx, dy = self._ARROWS[ev.key()]
+                self.editor.nudgeRequested.emit(dx * step, dy * step)
+                return True
         return False
 
 
@@ -82,6 +90,7 @@ class InlineTextEditor(QTextEdit):
     commitRequested = Signal()
     cancelRequested = Signal()
     formatChanged = Signal()
+    nudgeRequested = Signal(float, float)
 
     def __init__(self, background: QColor | None = None, wrap_width: float | None = None):
         super().__init__()
@@ -113,6 +122,15 @@ class InlineTextEditor(QTextEdit):
         self._fixed_width = wrap_width
         # sin tamaño mínimo propio de QTextEdit: el área que recibe clics coincide con el texto visible
         self.setMinimumSize(1, 1)
+        from ..spell import SpellHighlighter
+        self._spell = SpellHighlighter(self.document())
+
+    def contextMenuEvent(self, ev):
+        from ..spell import add_spell_actions
+        menu = self.createStandardContextMenu(ev.pos())
+        add_spell_actions(menu, self, ev.pos())
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        menu.popup(ev.globalPos())
 
     # ------------------------------------------------------------------ contenido
     def choice_index(self, choice: FontChoice) -> int:

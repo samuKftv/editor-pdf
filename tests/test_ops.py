@@ -246,3 +246,48 @@ def test_ocr():
     assert "Reconocimiento" in fitz.open(stream=out, filetype="pdf")[0].get_text()
     txt = O.ocr_region(sp, fitz.Rect(60, 80, 500, 140), "spa", 200)
     assert "correcto" in txt
+
+
+def test_replace_text_keeps_style():
+    from editorpdf.ops import text as T
+    from editorpdf.ops.fonts import FontResolver
+    d = fitz.open()
+    p = d.new_page()
+    p.insert_text((72, 100), "Tutor: Juan. Juan revisa.", fontsize=12, fontname="helv")
+    p.insert_textbox(fitz.Rect(72, 130, 400, 200), "Juan Pérez completó las prácticas.", fontsize=10, fontname="tiro")
+    r = FontResolver(d)
+    hits = T.search(d, "Juan")
+    assert len(hits) == 3
+    n, pages = T.replace_text(d, "Juan", "Ana", r, only=(hits[0][0], hits[0][1]))
+    assert n == 1 and pages == [0]
+    n, _ = T.replace_text(d, "Juan", "María", r)
+    assert n == 2
+    text = d[0].get_text(flags=0)
+    assert "Juan" not in text and "María Pérez completó las prácticas." in text.replace("\n", " ")
+    sizes = sorted({round(s["size"], 1) for b in d[0].get_text("dict")["blocks"] for ln in b["lines"]
+                    for s in ln["spans"]})
+    assert sizes == [10.0, 12.0]
+
+
+def test_compare_documents():
+    from editorpdf.ops.compare import compare_documents
+    old = fitz.open()
+    old.new_page().insert_text((72, 100), "La empresa Alfa acoge al alumno.", fontsize=11)
+    new = fitz.open()
+    new.new_page().insert_text((72, 100), "La empresa Beta acoge al alumno Juan.", fontsize=11)
+    new.new_page().insert_text((72, 100), "Anexo", fontsize=11)
+    out, st = compare_documents(old, new)
+    assert st["pages"] == [0, 1] and st["changed"] >= 1 and st["added"] >= 1
+    contents = [a.info["content"] for a in out[0].annots()]
+    assert any("Antes: Alfa" in c for c in contents)
+    assert len(list(out[1].annots())) == 1
+
+
+def test_logo_stamp_render(tmp_path):
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from editorpdf.settings import resource_path
+    from editorpdf.stamps import render_template
+    png, w, h = render_template({"name": "x", "logo": resource_path("icons", "app.png"), "title": "Centro",
+                                 "lines": ["Secretaría", "{fecha}"], "color": "#383089"}, "Ana")
+    assert png[:4] == b"\x89PNG" and w > h > 10

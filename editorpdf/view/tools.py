@@ -15,6 +15,7 @@ from ..ops import annots as A
 from ..ops import forms as F
 from ..ops import images as IM
 from ..ops import text as T
+from ..spell import SpellPlainTextEdit
 from ..theme import BRAND_INDIGO, BRAND_MAGENTA, colors
 from ..widgets.inline_editor import EditorProxy, InlineTextEditor
 from .pdfview import ToolEvent, cosmetic_pen
@@ -604,7 +605,7 @@ class SelectTool(Tool):
 
     def _open_field_editor(self, pno: int, w):
         multiline = bool(w.field_flags & fitz.PDF_TX_FIELD_IS_MULTILINE)
-        editor = QPlainTextEdit() if multiline else QLineEdit()
+        editor = SpellPlainTextEdit() if multiline else QLineEdit()
         size = w.text_fontsize or max(8.0, min(14.0, fitz.Rect(w.rect).height * 0.65))
         f = editor.font()
         f.setPointSizeF(size * 72 / 96)
@@ -1187,6 +1188,186 @@ class FreeTextTool(RectTool):
 
 
 # =========================================================================== editar / añadir texto del contenido
+MM_PER_PT = 25.4 / 72.0
+
+
+def _mm(v: float) -> str:
+    return f"{v * MM_PER_PT:.1f}".replace(".", ",") + " mm"
+
+
+def _h_overlap(a: QRectF, b: QRectF) -> bool:
+    return min(a.right(), b.right()) - max(a.left(), b.left()) > 2
+
+
+class _DistanceLabel(QGraphicsRectItem):
+    """Etiqueta con las distancias mientras se mueve un párrafo (no cambia de tamaño con el zoom)."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFlag(QGraphicsItem.ItemIgnoresTransformations, True)
+        self.setZValue(1020)
+        self.setPen(Qt.NoPen)
+        self.setBrush(QBrush(QColor(BRAND_MAGENTA)))
+        self.setAcceptedMouseButtons(Qt.NoButton)
+        self.text = QGraphicsSimpleTextItem(self)
+        self.text.setBrush(QColor("#ffffff"))
+        f = self.text.font()
+        f.setPixelSize(11)
+        f.setBold(True)
+        self.text.setFont(f)
+        self.text.setPos(7, 3)
+
+    def set_text(self, t: str):
+        self.text.setText(t)
+        br = self.text.boundingRect()
+        self.setRect(QRectF(0, 0, br.width() + 14, br.height() + 6))
+
+
+class _SnapGuides:
+    """Líneas guía al mover párrafos: alinea bordes y centros con el resto del texto y con la página.
+
+    - Se «pega» al borde izquierdo, al centro o al borde derecho de otros párrafos (y a su propia
+      posición de partida, para moverlo recto), a la parte de arriba o de abajo, al centro de la
+      página, a un espacio igual al que ya hay entre otros párrafos y, si está visible, a la cuadrícula.
+    - Mayús: solo en horizontal o solo en vertical.  Alt: sin guías (movimiento libre).
+    - Muestra la distancia en milímetros al párrafo de encima y al borde izquierdo.
+    """
+
+    SNAP_PX = 7.0  # distancia en píxeles de pantalla a la que se engancha
+
+    def __init__(self, tool: "Tool", pno: int, moving: QRectF, exclude: list[fitz.Rect] | fitz.Rect | None):
+        self.tool = tool
+        self.view = tool.view
+        self.pno = pno
+        self.lines: list[QGraphicsLineItem] = []
+        self.label: _DistanceLabel | None = None
+        if isinstance(exclude, fitz.Rect):
+            exclude = [exclude]
+        exclude = exclude or []
+        page = tool.page(pno)
+        self.page_local = self.view.pdf_rect_to_local(pno, page.rect)
+        try:
+            blocks = page.get_text("blocks")
+        except Exception:  # noqa: BLE001
+            blocks = []
+        self.rects: list[QRectF] = []
+        for b in blocks:
+            if len(b) > 6 and b[6] != 0:
+                continue
+            r = fitz.Rect(b[:4])
+            if r.is_empty or any(all(abs(a - c) < 1.5 for a, c in zip(r, ex)) for ex in exclude):
+                continue
+            self.rects.append(self.view.pdf_rect_to_local(pno, r))
+        xs: list[float] = []
+        ys: list[float] = []
+        for lr in self.rects:
+            xs += [lr.left(), lr.center().x(), lr.right()]
+            ys += [lr.top(), lr.bottom()]
+        # su propia posición de partida: permite bajarlo o subirlo en línea recta
+        xs += [moving.left(), moving.center().x()]
+        ys += [moving.top()]
+        xs.append(self.page_local.center().x())
+        ys.append(self.page_local.center().y())
+        self.xs, self.ys = xs, ys
+        # espacios que ya hay entre párrafos seguidos (para «mismo espacio»)
+        gaps = set()
+        for r in self.rects:
+            above = self._above(r)
+            if above is not None:
+                g = r.top() - above.bottom()
+                if 1.5 <= g <= 150:
+                    gaps.add(round(g, 1))
+        self.gaps = sorted(gaps)
+
+    def _above(self, r: QRectF) -> QRectF | None:
+        cands = [x for x in self.rects if x.bottom() <= r.top() + 1 and _h_overlap(x, r) and x is not r]
+        return max(cands, key=lambda x: x.bottom()) if cands else None
+
+    def _grid(self) -> float:
+        return float(getattr(self.view, "grid_step", 0.0)) if getattr(self.view, "grid_visible", False) else 0.0
+
+    @staticmethod
+    def _best(pairs, thr):
+        best = None
+        for v, targets in pairs:
+            for t in targets:
+                diff = t - v
+                if abs(diff) <= thr and (best is None or abs(diff) < abs(best)):
+                    best = diff
+        return best
+
+    def snap(self, rect: QRectF, d: QPointF, modifiers) -> QPointF:
+        """Desplazamiento corregido para `rect` (posición inicial) movido `d`; dibuja guías y distancias."""
+        lock = None
+        if modifiers & Qt.ShiftModifier:
+            lock = "y" if abs(d.x()) >= abs(d.y()) else "x"   # eje que queda fijo
+            d = QPointF(d.x(), 0.0) if lock == "y" else QPointF(0.0, d.y())
+        gx: list[float] = []
+        gy: list[float] = []
+        free = bool(modifiers & Qt.AltModifier)
+        if not free:
+            thr = self.SNAP_PX / max(self.view.zoom, 0.05)
+            step = self._grid()
+            r = rect.translated(d)
+            grid_x = [round(r.left() / step) * step] if step else []
+            grid_y = [round(r.top() / step) * step] if step else []
+            if lock != "x":
+                bx = self._best([(r.left(), self.xs + grid_x), (r.center().x(), self.xs), (r.right(), self.xs)], thr)
+                if bx is not None:
+                    d = QPointF(d.x() + bx, d.y())
+            if lock != "y":
+                above = self._above(r)
+                equal = [above.bottom() + g for g in self.gaps] if above is not None else []
+                by = self._best([(r.top(), self.ys + grid_y + equal), (r.bottom(), self.ys)], thr)
+                if by is not None:
+                    d = QPointF(d.x(), d.y() + by)
+            r = rect.translated(d)
+            gx = sorted({round(t, 2) for t in self.xs for v in (r.left(), r.center().x(), r.right())
+                         if abs(t - v) < 0.6})
+            gy = sorted({round(t, 2) for t in self.ys for v in (r.top(), r.bottom()) if abs(t - v) < 0.6})
+        r = rect.translated(d)
+        self._draw(gx, gy, r)
+        return d
+
+    def _draw(self, gx, gy, r: QRectF):
+        pr = self.page_local
+        wanted = [(x, pr.top(), x, pr.bottom()) for x in gx] + [(pr.left(), y, pr.right(), y) for y in gy]
+        above = self._above(r)
+        equal = above is not None and any(abs(r.top() - above.bottom() - g) < 0.6 for g in self.gaps)
+        if equal:
+            x = r.left() - 8
+            wanted.append((x, above.bottom(), x, r.top()))
+        while len(self.lines) < len(wanted):
+            ln = self.tool.add_item(self.pno, QGraphicsLineItem())
+            ln.setPen(cosmetic_pen(QColor(BRAND_MAGENTA), 1.0, Qt.DashLine))
+            ln.setZValue(1010)
+            ln.setAcceptedMouseButtons(Qt.NoButton)
+            self.lines.append(ln)
+        for i, ln in enumerate(self.lines):
+            if i < len(wanted):
+                ln.setLine(*wanted[i])
+                ln.setVisible(True)
+            else:
+                ln.setVisible(False)
+        # distancias
+        if self.label is None:
+            self.label = self.tool.add_item(self.pno, _DistanceLabel())
+        dv = r.top() - (above.bottom() if above is not None else pr.top())
+        ref = "párrafo de encima" if above is not None else "borde superior"
+        txt = f"↕ {_mm(dv)} al {ref}{'  (= mismo espacio)' if equal else ''}   ↔ {_mm(r.left() - pr.left())} al borde"
+        self.label.set_text(txt)
+        self.label.setPos(r.left(), r.bottom() + 6)
+        self.view.set_ruler_span(self.pno, r)
+
+    def clear(self):
+        for ln in self.lines:
+            self.tool.remove_item(ln)
+        self.lines = []
+        self.tool.remove_item(self.label)
+        self.label = None
+        self.view.set_ruler_span(-1, None)
+
+
 class _EditHandle(QGraphicsPathItem):
     """Asa del editor de párrafos: «mover» (arriba a la izquierda) o «ancho» (borde derecho)."""
 
@@ -1196,7 +1377,8 @@ class _EditHandle(QGraphicsPathItem):
         self.setZValue(1003)
         self.setAcceptedMouseButtons(Qt.NoButton)  # el clic lo gestiona la herramienta
         self.setCursor(Qt.SizeAllCursor if kind == "move" else Qt.SizeHorCursor)
-        self.setToolTip("Arrastra para mover el párrafo" if kind == "move" else "Arrastra para cambiar el ancho")
+        self.setToolTip("Arrastra para mover el párrafo (también Alt + flechas)" if kind == "move"
+                        else "Arrastra para cambiar el ancho")
         self.setPen(QPen(QColor("#ffffff"), 1.2))
         self.setBrush(QBrush(QColor(BRAND_INDIGO)))
         path = QPainterPath()
@@ -1224,111 +1406,13 @@ class _EditHandle(QGraphicsPathItem):
             self.setPos(rect.right(), rect.center().y())
 
 
-class _SnapGuides:
-    """Líneas guía al mover párrafos: alinea bordes y centros con el resto del texto y con la página.
-
-    - Se «pega» al borde izquierdo, al centro o al borde derecho de otros párrafos (y a su propia
-      posición de partida, para moverlo recto) y a la parte de arriba o de abajo.
-    - Mayús: solo en horizontal o solo en vertical.  Alt: sin guías (movimiento libre).
-    """
-
-    SNAP_PX = 7.0  # distancia en píxeles de pantalla a la que se engancha
-
-    def __init__(self, tool: "Tool", pno: int, moving: QRectF, exclude: fitz.Rect | None):
-        self.tool = tool
-        self.view = tool.view
-        self.pno = pno
-        self.lines: list[QGraphicsLineItem] = []
-        page = tool.page(pno)
-        self.page_local = self.view.pdf_rect_to_local(pno, page.rect)
-        xs: list[float] = []
-        ys: list[float] = []
-        try:
-            blocks = page.get_text("blocks")
-        except Exception:  # noqa: BLE001
-            blocks = []
-        for b in blocks:
-            if len(b) > 6 and b[6] != 0:
-                continue
-            r = fitz.Rect(b[:4])
-            if r.is_empty or (exclude is not None and all(abs(a - c) < 1.5 for a, c in zip(r, exclude))):
-                continue
-            lr = self.view.pdf_rect_to_local(pno, r)
-            xs += [lr.left(), lr.center().x(), lr.right()]
-            ys += [lr.top(), lr.bottom()]
-        # su propia posición de partida: permite bajarlo o subirlo en línea recta
-        xs += [moving.left(), moving.center().x()]
-        ys += [moving.top()]
-        # centro de la página
-        xs.append(self.page_local.center().x())
-        ys.append(self.page_local.center().y())
-        self.xs, self.ys = xs, ys
-
-    def _best(self, values, targets, thr):
-        best = None
-        for v in values:
-            for t in targets:
-                diff = t - v
-                if abs(diff) <= thr and (best is None or abs(diff) < abs(best)):
-                    best = diff
-        return best
-
-    def snap(self, rect: QRectF, d: QPointF, modifiers) -> QPointF:
-        """Desplazamiento corregido para `rect` (posición inicial) movido `d`, y dibuja las guías."""
-        lock = None
-        if modifiers & Qt.ShiftModifier:
-            lock = "y" if abs(d.x()) >= abs(d.y()) else "x"   # eje que queda fijo
-            d = QPointF(d.x(), 0.0) if lock == "y" else QPointF(0.0, d.y())
-        gx: list[float] = []
-        gy: list[float] = []
-        if not modifiers & Qt.AltModifier:
-            thr = self.SNAP_PX / max(self.view.zoom, 0.05)
-            r = rect.translated(d)
-            vx = (r.left(), r.center().x(), r.right())
-            vy = (r.top(), r.bottom())
-            if lock != "x":
-                bx = self._best(vx, self.xs, thr)
-                if bx is not None:
-                    d = QPointF(d.x() + bx, d.y())
-            if lock != "y":
-                by = self._best(vy, self.ys, thr)
-                if by is not None:
-                    d = QPointF(d.x(), d.y() + by)
-            r = rect.translated(d)
-            gx = sorted({round(t, 2) for t in self.xs for v in (r.left(), r.center().x(), r.right())
-                         if abs(t - v) < 0.6})
-            gy = sorted({round(t, 2) for t in self.ys for v in (r.top(), r.bottom()) if abs(t - v) < 0.6})
-        self._draw(gx, gy)
-        return d
-
-    def _draw(self, gx, gy):
-        pr = self.page_local
-        wanted = [(x, pr.top(), x, pr.bottom()) for x in gx] + [(pr.left(), y, pr.right(), y) for y in gy]
-        while len(self.lines) < len(wanted):
-            ln = self.tool.add_item(self.pno, QGraphicsLineItem())
-            ln.setPen(cosmetic_pen(QColor(BRAND_MAGENTA), 1.0, Qt.DashLine))
-            ln.setZValue(1010)
-            ln.setAcceptedMouseButtons(Qt.NoButton)
-            self.lines.append(ln)
-        for i, ln in enumerate(self.lines):
-            if i < len(wanted):
-                ln.setLine(*wanted[i])
-                ln.setVisible(True)
-            else:
-                ln.setVisible(False)
-
-    def clear(self):
-        for ln in self.lines:
-            self.tool.remove_item(ln)
-        self.lines = []
-
-
 class EditTextTool(Tool):
     name = "edittext"
-    hint = ("Editar texto: haz clic en un párrafo para cambiarlo o arrástralo para moverlo (las guías rosas lo "
-            "alinean con el resto; Mayús = en línea recta, Alt = libre). Mientras escribes, usa el asa «Mover» "
-            "y el borde derecho para el ancho. Clic fuera o Ctrl+Intro para aplicar; Esc para cancelar.")
+    hint = ("Editar texto: clic en un párrafo para escribir, o arrástralo para moverlo (guías rosas para "
+            "alinearlo; Mayús = en línea recta, Alt = libre). Ctrl+clic o arrastrar en vacío selecciona varios: "
+            "flechas para moverlos, barra flotante para alinearlos. Ctrl+Intro aplica; Esc cancela.")
     DRAG_START = 4.0
+    NUDGE_APPLY_MS = 700
 
     def __init__(self, ctx):
         super().__init__(ctx)
@@ -1342,10 +1426,61 @@ class EditTextTool(Tool):
         self._orig_local: QRectF | None = None   # posición original del párrafo (coordenadas de página)
         self._resized = False
         self._pending = None   # clic sobre un párrafo aún sin decidir (editar o arrastrar)
-        self._drag = None      # arrastre en curso: mover/ancho del editor o mover un párrafo sin abrirlo
+        self._drag = None      # arrastre en curso: mover/ancho del editor, mover párrafos o recuadro de selección
+        # selección de párrafos (sin abrirlos)
+        self._sel_page = -1
+        self._sel: list[fitz.Rect] = []
+        self._sel_items: list[QGraphicsRectItem] = []
+        self._sel_covers: list[QGraphicsRectItem] = []
+        self._nudge = QPointF()
+        self._nudge_timer = QTimer()
+        self._nudge_timer.setSingleShot(True)
+        self._nudge_timer.timeout.connect(self._apply_nudge)
+        self.align_bar = None
+        self.format_bar = None
+        self._fmt_buttons: dict = {}
 
     def cursor(self):
         return QCursor(Qt.IBeamCursor)
+
+    def activate(self):
+        super().activate()
+        v = self.view
+        v.horizontalScrollBar().valueChanged.connect(self._place_bars)
+        v.verticalScrollBar().valueChanged.connect(self._place_bars)
+        v.zoomChanged.connect(self._place_bars)
+
+    def deactivate(self):
+        self._flush_nudge()
+        if self.editor is not None:
+            self.commit()
+        self._clear_selection()
+        v = self.view
+        for sig in (v.horizontalScrollBar().valueChanged, v.verticalScrollBar().valueChanged, v.zoomChanged):
+            try:
+                sig.disconnect(self._place_bars)
+            except (RuntimeError, TypeError):
+                pass
+        for bar in (self.align_bar, self.format_bar):
+            if bar is not None:
+                bar.hide()
+                bar.deleteLater()
+        self.align_bar = self.format_bar = None
+        super().deactivate()
+
+    def on_document_changed(self):
+        # deshacer/rehacer: las referencias a párrafos ya no valen
+        self._nudge_timer.stop()
+        self._nudge = QPointF()
+        self._sel = []
+        self._sel_items = []
+        self._sel_covers = []
+        self._sel_page = -1
+        if self.align_bar is not None:
+            self.align_bar.hide()
+        if self.editor is not None:
+            self._close()
+        super().on_document_changed()
 
     def hover(self, te):
         if self.editor is not None or self._drag is not None:
@@ -1386,8 +1521,7 @@ class EditTextTool(Tool):
                 self._drag = {"mode": h.kind, "start": QPointF(te.scene), "pos": QPointF(self.proxy.pos()),
                               "width": float(self.editor.width())}
                 if h.kind == "move":
-                    start = QRectF(self.proxy.pos(), self.editor.size())
-                    self._drag["rect"] = start
+                    self._drag["rect"] = QRectF(self.proxy.pos(), self.editor.size())
                     self._drag["guides"] = _SnapGuides(self, self.block.page, QRectF(self._orig_local),
                                                        self.block.rect)
                 return True
@@ -1395,31 +1529,46 @@ class EditTextTool(Tool):
                 return False
             self.commit()
             return True
+        self._flush_nudge()
         if te.page < 0:
+            self._clear_selection()
             return True
         page = self.page(te.page)
         b = T.block_at(page, te.pdf)
-        if b is None:
-            self.ctx.status("No hay texto editable ahí. Usa «Añadir texto» para escribir texto nuevo.")
+        if te.modifiers & Qt.ControlModifier:
+            if b is not None:
+                self._toggle(te.page, fitz.Rect(b["bbox"]))
+            else:
+                self._start_marquee(te, add=True)
             return True
-        self._pending = {"page": te.page, "block": b, "start": QPointF(te.scene), "pdf": te.pdf}
+        if b is None:
+            self._start_marquee(te, add=False)
+            return True
+        in_sel = te.page == self._sel_page and self._sel_index(fitz.Rect(b["bbox"])) is not None
+        self._pending = {"page": te.page, "block": b, "start": QPointF(te.scene), "pdf": te.pdf,
+                         "group": in_sel and len(self._sel) > 1}
         return True
 
     def move(self, te):
-        if self._drag is not None and self._drag["mode"] in ("move", "width"):
-            d = te.scene - self._drag["start"]
-            if self._drag["mode"] == "move":
-                d = self._drag["guides"].snap(self._drag["rect"], d, te.modifiers)
-                self.proxy.setPos(self._drag["pos"] + d)
+        drag = self._drag
+        if drag is not None and drag["mode"] in ("move", "width"):
+            d = te.scene - drag["start"]
+            if drag["mode"] == "move":
+                d = drag["guides"].snap(drag["rect"], d, te.modifiers)
+                self.proxy.setPos(drag["pos"] + d)
             else:
-                self._set_editor_width(max(30.0, self._drag["width"] + d.x()))
+                self._set_editor_width(max(30.0, drag["width"] + d.x()))
             self._update_frame()
             return True
-        if self._drag is not None and self._drag["mode"] == "block":
-            d = te.scene - self._drag["start"]
-            inner = self._drag["rect"].adjusted(2, 2, -2, -2)
-            d = self._drag["guides"].snap(inner, d, te.modifiers)
-            self._drag["ghost"].setPos(d)
+        if drag is not None and drag["mode"] == "block":
+            d = te.scene - drag["start"]
+            d = drag["guides"].snap(drag["union"], d, te.modifiers)
+            for g in drag["ghosts"]:
+                g.setPos(d)
+            return True
+        if drag is not None and drag["mode"] == "marquee":
+            if te.page == drag["page"]:
+                drag["item"].setRect(QRectF(drag["origin"], te.local).normalized())
             return True
         if self._pending is not None:
             d = te.scene - self._pending["start"]
@@ -1435,10 +1584,13 @@ class EditTextTool(Tool):
             if drag.get("guides") is not None:
                 drag["guides"].clear()
             if drag["mode"] == "block":
-                self._finish_block_drag(drag, te)
+                self._finish_block_drag(drag)
+            elif drag["mode"] == "marquee":
+                self._finish_marquee(drag)
             return True
         if self._pending is not None:
             pend, self._pending = self._pending, None
+            self._clear_selection()
             page = self.page(pend["page"])
             self.remove_item(self.hover_item)
             self.hover_item = None
@@ -1447,22 +1599,369 @@ class EditTextTool(Tool):
             return True
         return False
 
-    # ------------------------------------------------------------------ mover un párrafo sin abrirlo
+    # ------------------------------------------------------------------ selección de párrafos
+    def _sel_index(self, bbox: fitz.Rect) -> int | None:
+        for i, r in enumerate(self._sel):
+            if all(abs(a - b) < 1.5 for a, b in zip(r, bbox)):
+                return i
+        return None
+
+    def _toggle(self, pno: int, bbox: fitz.Rect):
+        rects = list(self._sel) if pno == self._sel_page else []
+        i = None if pno != self._sel_page else self._sel_index(bbox)
+        if i is None:
+            rects.append(bbox)
+        else:
+            rects.pop(i)
+        self._set_selection(pno, rects)
+
+    def _set_selection(self, pno: int, rects: list[fitz.Rect]):
+        for it in self._sel_items + self._sel_covers:
+            self.remove_item(it)
+        self._sel_items = []
+        self._sel_covers = []
+        self._nudge = QPointF()
+        self._sel = list(rects)
+        self._sel_page = pno if rects else -1
+        for r in self._sel:
+            local = self.view.pdf_rect_to_local(pno, r).adjusted(-3, -3, 3, 3)
+            it = self.add_item(pno, QGraphicsRectItem(local))
+            it.setPen(cosmetic_pen(QColor(BRAND_MAGENTA), 1.6))
+            it.setBrush(QBrush(QColor(200, 14, 129, 22)))
+            it.setZValue(960)
+            it.setAcceptedMouseButtons(Qt.NoButton)
+            self._sel_items.append(it)
+        if self._sel:
+            n = len(self._sel)
+            self.ctx.status(f"{n} párrafo{'s' if n > 1 else ''} seleccionado{'s' if n > 1 else ''}: flechas para "
+                            "moverlo (Mayús = 10 pt), Supr para borrarlo, Esc para quitar la selección.")
+        self._place_bars()
+
+    def _clear_selection(self):
+        self._flush_nudge()
+        if self._sel or self._sel_items:
+            self._set_selection(-1, [])
+
+    def _start_marquee(self, te, add: bool):
+        if not add or te.page != self._sel_page:
+            self._clear_selection()
+        item = self.add_item(te.page, QGraphicsRectItem(QRectF(te.local, te.local)))
+        item.setPen(cosmetic_pen(QColor(BRAND_MAGENTA), 1.0, Qt.DashLine))
+        item.setBrush(QBrush(QColor(200, 14, 129, 18)))
+        item.setZValue(970)
+        self._drag = {"mode": "marquee", "page": te.page, "origin": QPointF(te.local), "item": item, "add": add}
+
+    def _finish_marquee(self, drag):
+        pno = drag["page"]
+        r = drag["item"].rect()
+        self.remove_item(drag["item"])
+        if r.width() < 4 and r.height() < 4:
+            if not drag["add"]:
+                self.ctx.status("No hay texto editable ahí. Usa «Añadir texto» para escribir texto nuevo, "
+                                "o arrastra para seleccionar varios párrafos.")
+            return
+        area = self.view.local_rect_to_pdf(pno, r)
+        found = [fitz.Rect(b["bbox"]) for b in T.text_blocks(self.page(pno)) if fitz.Rect(b["bbox"]).intersects(area)]
+        rects = list(self._sel) if drag["add"] and pno == self._sel_page else []
+        for f in found:
+            if not any(all(abs(a - b) < 1.5 for a, b in zip(f, x)) for x in rects):
+                rects.append(f)
+        self._set_selection(pno, rects)
+
+    def select_all(self):
+        pno = self._sel_page if self._sel_page >= 0 else self.view.current_page()
+        self._set_selection(pno, [fitz.Rect(b["bbox"]) for b in T.text_blocks(self.page(pno))])
+
+    @staticmethod
+    def _match(blocks: list[dict], rect: fitz.Rect) -> dict | None:
+        best, best_area = None, 0.0
+        for b in blocks:
+            br = fitz.Rect(b["bbox"])
+            inter = fitz.Rect(br) & rect
+            area = inter.get_area() if not inter.is_empty else 0.0
+            if area > best_area:
+                best, best_area = b, area
+        return best
+
+    def _move_selection(self, deltas: list[QPointF], label: str):
+        """Mueve los párrafos seleccionados (desplazamientos en coordenadas de la página en pantalla)."""
+        pno = self._sel_page
+        if pno < 0 or not self._sel:
+            return
+        page = self.page(pno)
+        resolver = self.ctx.resolver()
+        raw = T.text_blocks(page)
+        moves = []
+        for rect, d in zip(self._sel, deltas):
+            b = self._match(raw, rect)
+            if b is None:
+                continue
+            lt = self.view.pdf_rect_to_local(pno, rect).topLeft()
+            off = self._pdf_delta(pno, lt, lt + d)
+            moves.append((T.extract_block(page, b, resolver, pno), off))
+        if not moves or all(abs(o[0]) < 0.05 and abs(o[1]) < 0.05 for _b, o in moves):
+            self._set_selection(pno, self._sel)
+            return
+        with self.edit(label, pages=[pno]):
+            results = T.move_blocks(self.page(pno), moves, resolver)
+            self.model.fonts_inserted = True
+        self.ctx.invalidate_text(pno)
+        new = [r for r in results if r is not None]
+        blocks = T.text_blocks(self.page(pno))
+        rects: list[fitz.Rect] = []
+        for r in new:
+            b = self._match(blocks, r)
+            if b is not None and not any(all(abs(a - c) < 0.5 for a, c in zip(fitz.Rect(b["bbox"]), x))
+                                         for x in rects):
+                rects.append(fitz.Rect(b["bbox"]))
+        self._set_selection(pno, rects)
+        for r in new:
+            self._warn_overflow(pno, r)
+
+    def align(self, how: str):
+        """Alinea o reparte los párrafos seleccionados."""
+        self._flush_nudge()
+        pno = self._sel_page
+        if pno < 0 or not self._sel:
+            return
+        L = [self.view.pdf_rect_to_local(pno, r) for r in self._sel]
+        U = QRectF(L[0])
+        for r in L[1:]:
+            U = U.united(r)
+        deltas = [QPointF() for _ in L]
+        if how == "left":
+            deltas = [QPointF(U.left() - r.left(), 0) for r in L]
+        elif how == "center":
+            deltas = [QPointF(U.center().x() - r.center().x(), 0) for r in L]
+        elif how == "right":
+            deltas = [QPointF(U.right() - r.right(), 0) for r in L]
+        elif how == "top":
+            deltas = [QPointF(0, U.top() - r.top()) for r in L]
+        elif how == "page":
+            pc = self.view.pdf_rect_to_local(pno, self.page(pno).rect).center().x()
+            deltas = [QPointF(pc - U.center().x(), 0) for _ in L]
+        elif how in ("vdist", "hdist") and len(L) >= 3:
+            vert = how == "vdist"
+            order = sorted(range(len(L)), key=lambda i: L[i].top() if vert else L[i].left())
+            total = (U.height() if vert else U.width()) - sum(L[i].height() if vert else L[i].width() for i in order)
+            gap = total / (len(L) - 1)
+            pos = U.top() if vert else U.left()
+            for i in order:
+                r = L[i]
+                deltas[i] = QPointF(0, pos - r.top()) if vert else QPointF(pos - r.left(), 0)
+                pos += (r.height() if vert else r.width()) + gap
+        names = {"left": "Alinear a la izquierda", "center": "Centrar", "right": "Alinear a la derecha",
+                 "top": "Alinear arriba", "page": "Centrar en la página", "vdist": "Repartir en vertical",
+                 "hdist": "Repartir en horizontal"}
+        self._move_selection(deltas, names.get(how, "Alinear"))
+
+    def delete_selection(self):
+        self._flush_nudge()
+        pno = self._sel_page
+        if pno < 0 or not self._sel:
+            return
+        page = self.page(pno)
+        raw = T.text_blocks(page)
+        resolver = self.ctx.resolver()
+        blocks = [T.extract_block(page, b, resolver, pno) for b in (self._match(raw, r) for r in self._sel) if b]
+        self._set_selection(-1, [])
+        if not blocks:
+            return
+        with self.edit("Borrar texto", pages=[pno]):
+            pg = self.page(pno)
+            for eb in blocks:
+                T.apply_block_edit(pg, eb, [], resolver)
+        self.ctx.invalidate_text(pno)
+
+    # -- mover con el teclado
+    def _nudge_by(self, d: QPointF):
+        pno = self._sel_page
+        if not self._sel_covers:
+            for r in self._sel:
+                local = self.view.pdf_rect_to_local(pno, r)
+                cover = self.add_item(pno, QGraphicsRectItem(local.adjusted(-1, -1, 1, 1)))
+                cover.setPen(Qt.NoPen)
+                cover.setBrush(self.ctx.sample_background(pno, local))
+                cover.setZValue(940)
+                self._sel_covers.append(cover)
+            for it, r in zip(self._sel_items, self._sel):
+                self._add_preview(it, pno, r, self.view.pdf_rect_to_local(pno, r))
+        self._nudge += d
+        for it in self._sel_items:
+            it.setPos(self._nudge)
+        self.ctx.status(f"Moviendo: ↔ {_mm(self._nudge.x())}  ↕ {_mm(self._nudge.y())}")
+        self._nudge_timer.start(self.NUDGE_APPLY_MS)
+        self._place_bars()
+
+    def _apply_nudge(self):
+        self._nudge_timer.stop()
+        if self._nudge.isNull() or not self._sel:
+            return
+        d = QPointF(self._nudge)
+        self._move_selection([d] * len(self._sel), "Mover texto")
+
+    def _flush_nudge(self):
+        if self._nudge_timer.isActive() or not self._nudge.isNull():
+            self._apply_nudge()
+
+    # ------------------------------------------------------------------ barras flotantes
+    def _viewport_rect(self, pno: int, local: QRectF):
+        a = self.view.local_to_viewport(pno, local.topLeft())
+        b = self.view.local_to_viewport(pno, local.bottomRight())
+        return QRectF(a, b).normalized().toRect()
+
+    def _place_bars(self, *_):
+        if self.align_bar is not None or self._sel:
+            if self._sel and self.editor is None:
+                bar = self._ensure_align_bar()
+                n = len(self._sel)
+                self._sel_label.setText(f"{n} seleccionado{'s' if n > 1 else ''}")
+                for key, need in (("left", 2), ("center", 2), ("right", 2), ("top", 2), ("vdist", 3), ("hdist", 3)):
+                    self._align_buttons[key].setEnabled(n >= need)
+                U = None
+                for r in self._sel:
+                    lr = self.view.pdf_rect_to_local(self._sel_page, r).translated(self._nudge)
+                    U = lr if U is None else U.united(lr)
+                bar.place_near(self._viewport_rect(self._sel_page, U))
+            elif self.align_bar is not None:
+                self.align_bar.hide()
+        if self.format_bar is not None:
+            if self.editor is not None and self.proxy is not None:
+                vr = self.view.mapFromScene(self.proxy.sceneBoundingRect()).boundingRect()
+                vr.adjust(0, -26, 0, 0)  # deja sitio para el asa «Mover»
+                self.format_bar.place_near(vr)
+            else:
+                self.format_bar.hide()
+
+    def _ensure_align_bar(self):
+        if self.align_bar is None:
+            from ..widgets.floatbar import FloatingBar
+            bar = FloatingBar(self.view.viewport())
+            self._sel_label = bar.add_label("")
+            bar.add_separator()
+            self._align_buttons = {
+                "left": bar.add_button("align-horizontal-left", "indigo", "Alinear a la izquierda",
+                                       lambda: self.align("left")),
+                "center": bar.add_button("align-horizontal-center", "indigo", "Centrar entre sí",
+                                         lambda: self.align("center")),
+                "right": bar.add_button("align-horizontal-right", "indigo", "Alinear a la derecha",
+                                        lambda: self.align("right")),
+                "top": bar.add_button("align-vertical-top", "blue", "Alinear arriba", lambda: self.align("top")),
+            }
+            bar.add_separator()
+            self._align_buttons["page"] = bar.add_button("format-horizontal-align-center", "teal",
+                                                         "Centrar en la página", lambda: self.align("page"))
+            self._align_buttons["vdist"] = bar.add_button(
+                "distribute-vertical-center", "purple", "Repartir en vertical (mismo espacio entre párrafos)",
+                lambda: self.align("vdist"))
+            self._align_buttons["hdist"] = bar.add_button(
+                "distribute-horizontal-center", "purple", "Repartir en horizontal", lambda: self.align("hdist"))
+            bar.add_separator()
+            bar.add_button("delete", "red", "Borrar los párrafos seleccionados (Supr)", self.delete_selection)
+            bar.add_button("selection-off", "slate", "Quitar la selección (Esc)", self._clear_selection)
+            self.align_bar = bar
+        return self.align_bar
+
+    def _ensure_format_bar(self):
+        if self.format_bar is None:
+            from ..widgets.colorbutton import ColorButton
+            from ..widgets.floatbar import FloatingBar
+            bar = FloatingBar(self.view.viewport())
+            fb = self._fmt_buttons
+            fb["smaller"] = bar.add_button("format-font-size-decrease", "slate", "Letra más pequeña",
+                                           lambda: self._fmt_size(-1))
+            fb["size"] = bar.add_label("")
+            fb["bigger"] = bar.add_button("format-font-size-increase", "slate", "Letra más grande",
+                                          lambda: self._fmt_size(+1))
+            bar.add_separator()
+            fb["bold"] = bar.add_button("format-bold", "indigo", "Negrita (Ctrl+B)",
+                                        lambda: self._fmt(lambda e: e.toggle_bold()), checkable=True)
+            fb["italic"] = bar.add_button("format-italic", "indigo", "Cursiva (Ctrl+I)",
+                                          lambda: self._fmt(lambda e: e.toggle_italic()), checkable=True)
+            fb["underline"] = bar.add_button("format-underline", "indigo", "Subrayado (Ctrl+U)",
+                                             lambda: self._fmt(lambda e: e.toggle_underline()), checkable=True)
+            col = ColorButton("#000000")
+            col.setToolTip("Color del texto")
+            col.colorChanged.connect(lambda c: self._fmt(lambda e: e.set_color(QColor(c))))
+            fb["color"] = bar.add_widget(col)
+            bar.add_separator()
+            for key, ic, tip in (("left", "format-align-left", "Alinear a la izquierda"),
+                                 ("center", "format-align-center", "Centrar"),
+                                 ("right", "format-align-right", "Alinear a la derecha"),
+                                 ("justify", "format-align-justify", "Justificar")):
+                fb[f"al_{key}"] = bar.add_button(ic, "blue", tip, lambda k=key: self._fmt_align(k), checkable=True)
+            bar.add_separator()
+            bar.add_button("check", "green", "Aplicar los cambios (Ctrl+Intro)", self.commit, text="Aplicar")
+            bar.add_button("close", "red", "Cancelar (Esc)", self.cancel)
+            self.format_bar = bar
+        return self.format_bar
+
+    def _fmt(self, fn):
+        if self.editor is None:
+            return
+        fn(self.editor)
+        self.editor.focus_editor()
+        self._sync_format_bar()
+
+    def _fmt_size(self, step: int):
+        if self.editor is None:
+            return
+        cur = self.editor.currentCharFormat().font().pointSizeF() / 0.75 or 12.0
+        sizes = [6, 7, 8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72]
+        if step > 0:
+            new = next((s for s in sizes if s > cur + 0.05), cur + 4)
+        else:
+            new = next((s for s in reversed(sizes) if s < cur - 0.05), max(4.0, cur - 1))
+        self._fmt(lambda e: e.set_size(new))
+
+    def _fmt_align(self, align: str):
+        if self.editor is None or self.block is None:
+            return
+        self.block.align = align
+        self.editor.set_alignment_all(align)
+        self._align_changed = True
+        self.editor.focus_editor()
+        self._sync_format_bar()
+
+    def _sync_format_bar(self):
+        if self.editor is None or self.format_bar is None:
+            return
+        fb = self._fmt_buttons
+        f = self.editor.currentCharFormat().font()
+        fb["bold"].setChecked(f.bold())
+        fb["italic"].setChecked(f.italic())
+        fb["underline"].setChecked(f.underline())
+        pt = f.pointSizeF() / 0.75 if f.pointSizeF() > 0 else 0
+        fb["size"].setText(f"{pt:.1f}".rstrip("0").rstrip(".").replace(".", ",") + " pt" if pt else "")
+        c = self.editor.currentCharFormat().foreground().color()
+        fb["color"].set_color(c.name())
+        for key in ("left", "center", "right", "justify"):
+            fb[f"al_{key}"].setChecked(self.block is not None and self.block.align == key)
+
+    # ------------------------------------------------------------------ mover párrafos arrastrando
     def _start_block_drag(self):
         pend, self._pending = self._pending, None
         pno = pend["page"]
         self.remove_item(self.hover_item)
         self.hover_item = None
-        rect = self.view.pdf_rect_to_local(pno, fitz.Rect(pend["block"]["bbox"])).adjusted(-2, -2, 2, 2)
-        ghost = self.add_item(pno, QGraphicsRectItem(rect))
-        ghost.setPen(cosmetic_pen(_accent(), 1.5, Qt.DashLine))
-        ghost.setBrush(QBrush(_accent(28)))
-        ghost.setZValue(950)
-        bbox = fitz.Rect(pend["block"]["bbox"])
-        self._add_preview(ghost, pno, bbox, rect.adjusted(2, 2, -2, -2))
-        self._drag = {"mode": "block", "page": pno, "block": pend["block"], "ghost": ghost, "rect": rect,
-                      "start": QPointF(pend["start"]),
-                      "guides": _SnapGuides(self, pno, self.view.pdf_rect_to_local(pno, bbox), bbox)}
+        if pend["group"]:
+            rects = list(self._sel)
+        else:
+            rects = [fitz.Rect(pend["block"]["bbox"])]
+        self._set_selection(-1, [])
+        ghosts = []
+        union = None
+        for bbox in rects:
+            inner = self.view.pdf_rect_to_local(pno, bbox)
+            ghost = self.add_item(pno, QGraphicsRectItem(inner.adjusted(-2, -2, 2, 2)))
+            ghost.setPen(cosmetic_pen(_accent(), 1.5, Qt.DashLine))
+            ghost.setBrush(QBrush(_accent(28)))
+            ghost.setZValue(950)
+            self._add_preview(ghost, pno, bbox, inner)
+            ghosts.append(ghost)
+            union = inner if union is None else union.united(inner)
+        self._drag = {"mode": "block", "page": pno, "rects": rects, "ghosts": ghosts, "union": union,
+                      "start": QPointF(pend["start"]), "guides": _SnapGuides(self, pno, union, rects)}
         self.set_cursor(Qt.SizeAllCursor)
 
     def _add_preview(self, ghost, pno, bbox: fitz.Rect, local: QRectF):
@@ -1482,22 +1981,18 @@ class EditTextTool(Tool):
         item.setOpacity(0.85)
         item.setAcceptedMouseButtons(Qt.NoButton)
 
-    def _finish_block_drag(self, drag, te):
+    def _finish_block_drag(self, drag):
         pno = drag["page"]
-        ghost = drag["ghost"]
-        new_local = ghost.rect().translated(ghost.pos())
-        self.remove_item(ghost)
+        d = QPointF(drag["ghosts"][0].pos())
+        for g in drag["ghosts"]:
+            self.remove_item(g)
         self.set_cursor(Qt.IBeamCursor)
-        dx, dy = self._pdf_delta(pno, drag["rect"].topLeft(), new_local.topLeft())
-        if abs(dx) < 0.5 and abs(dy) < 0.5:
+        self._sel_page = pno
+        self._sel = list(drag["rects"])
+        if abs(d.x()) < 0.3 and abs(d.y()) < 0.3:
+            self._set_selection(pno, self._sel)
             return
-        page = self.page(pno)
-        block = T.extract_block(page, drag["block"], self.ctx.resolver(), pno)
-        with self.edit("Mover texto", pages=[pno]):
-            r = T.apply_block_edit(self.page(pno), block, block.paragraphs, self.ctx.resolver(), offset=(dx, dy))
-            self.model.fonts_inserted = True
-        self.ctx.invalidate_text(pno)
-        self._warn_overflow(pno, r)
+        self._move_selection([d] * len(self._sel), "Mover texto")
 
     def _pdf_delta(self, pno, a: QPointF, b: QPointF):
         pa = self.view.local_to_pdf(pno, a)
@@ -1521,6 +2016,7 @@ class EditTextTool(Tool):
         ed.set_min_size(local.width() + 2, local.height())
         ed.commitRequested.connect(self.commit)
         ed.cancelRequested.connect(self.cancel)
+        ed.nudgeRequested.connect(self._nudge_editor)
         # tapa el texto original mientras se edita
         cover = QGraphicsRectItem(local.adjusted(-1, -1, 1, 1))
         cover.setPen(Qt.NoPen)
@@ -1536,14 +2032,28 @@ class EditTextTool(Tool):
         self._frame = frame
         self._handles = [self.add_item(pno, _EditHandle("move")), self.add_item(pno, _EditHandle("width"))]
         self._orig_local = QRectF(local)
+        self._orig_align = block.align
+        self._align_changed = False
         self._resized = False
         ed.document().contentsChanged.connect(self._update_frame)
+        ed.formatChanged.connect(self._sync_format_bar)
+        ed.cursorPositionChanged.connect(self._sync_format_bar)
         self.editor = ed
         self.block = block
+        self._ensure_format_bar()
         self._update_frame()
+        self._sync_format_bar()
         ed.focus_editor()
         ed.moveCursor(ed.textCursor().MoveOperation.End)
         self.ctx.text_editor_changed(ed)
+
+    def _nudge_editor(self, dx: float, dy: float):
+        if self.proxy is None:
+            return
+        self.proxy.setPos(self.proxy.pos() + QPointF(dx, dy))
+        self._update_frame()
+        d = self.proxy.pos() - self._orig_local.topLeft()
+        self.ctx.status(f"Moviendo: ↔ {_mm(d.x())}  ↕ {_mm(d.y())}")
 
     def _set_editor_width(self, w: float):
         ed = self.editor
@@ -1563,6 +2073,7 @@ class EditTextTool(Tool):
             h.set_anchor(r.adjusted(-2, -2, 2, 2))
         if not self._moved():
             self.cover.setRect(self.cover.rect().united(r))
+        self._place_bars()
 
     def _moved(self) -> bool:
         if self.proxy is None or self._orig_local is None:
@@ -1584,7 +2095,7 @@ class EditTextTool(Tool):
             pr = self.view.local_rect_to_pdf(pno, QRectF(self.proxy.pos(), self.editor.size()))
             width = pr.height if self.page(pno).rotation in (90, 270) else pr.width
         changed = (new_text != block.original_text or _styles_changed(block.paragraphs, paragraphs)
-                   or moved or self._resized)
+                   or moved or self._resized or self._align_changed)
         self._close()
         if not changed:
             return
@@ -1603,28 +2114,51 @@ class EditTextTool(Tool):
         self.proxy = self.editor = self.cover = None
         self._frame = None
         self._handles = []
+        if self._drag is not None and self._drag.get("guides") is not None:
+            self._drag["guides"].clear()
         self._drag = None
+        if self.format_bar is not None:
+            self.format_bar.hide()
         self.ctx.text_editor_changed(None)
         self.view.setFocus()
 
     def cancel(self):
         if self._drag is not None and self._drag.get("guides") is not None:
             self._drag["guides"].clear()
-        if self._drag is not None and self._drag.get("mode") == "block":
-            self.remove_item(self._drag["ghost"])
+        if self._drag is not None:
+            for g in self._drag.get("ghosts", []):
+                self.remove_item(g)
+            if self._drag.get("item") is not None:
+                self.remove_item(self._drag["item"])
         self._drag = None
         self._pending = None
+        if self.editor is None:
+            self._nudge_timer.stop()
+            self._nudge = QPointF()
+            self._clear_selection()
         self._close()
 
-    def deactivate(self):
-        if self.editor is not None:
-            self.commit()
-        super().deactivate()
-
     def key_press(self, ev):
-        if ev.key() == Qt.Key_Escape:
+        key = ev.key()
+        if key == Qt.Key_Escape:
             self.cancel()
             return True
+        if self.editor is None and key == Qt.Key_A and ev.modifiers() & Qt.ControlModifier:
+            self.select_all()
+            return True
+        if self.editor is None and self._sel:
+            step = 10.0 if ev.modifiers() & Qt.ShiftModifier else 1.0
+            arrows = {Qt.Key_Left: QPointF(-step, 0), Qt.Key_Right: QPointF(step, 0),
+                      Qt.Key_Up: QPointF(0, -step), Qt.Key_Down: QPointF(0, step)}
+            if key in arrows:
+                self._nudge_by(arrows[key])
+                return True
+            if key in (Qt.Key_Delete, Qt.Key_Backspace):
+                self.delete_selection()
+                return True
+            if key in (Qt.Key_Return, Qt.Key_Enter):
+                self._flush_nudge()
+                return True
         return False
 
 

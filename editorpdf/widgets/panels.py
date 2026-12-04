@@ -499,6 +499,7 @@ class CommentsPanel(QWidget):
 class SearchPanel(QWidget):
     resultActivated = Signal(int, object)   # página, Rect
     resultsChanged = Signal(object, object)   # {página: [Rect]}, actual (página, idx)
+    replaceRequested = Signal(bool)           # True = reemplazar todo, False = solo la coincidencia actual
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -520,6 +521,27 @@ class SearchPanel(QWidget):
         row.addWidget(self.prev_btn)
         row.addWidget(self.next_btn)
         box.addLayout(row)
+        rrow = QHBoxLayout()
+        self.repl = QLineEdit()
+        self.repl.setPlaceholderText("Reemplazar por…")
+        self.repl.setClearButtonEnabled(True)
+        self.repl.returnPressed.connect(lambda: self.replaceRequested.emit(False))
+        rrow.addWidget(self.repl, 1)
+        box.addLayout(rrow)
+        brow = QHBoxLayout()
+        self.repl_one = QPushButton("Reemplazar")
+        self.repl_one.setToolTip("Reemplazar la coincidencia marcada y pasar a la siguiente")
+        icons.bind(self.repl_one, "find-replace", "tone:blue")
+        self.repl_one.clicked.connect(lambda: self.replaceRequested.emit(False))
+        self.repl_all = QPushButton("Reemplazar todo")
+        self.repl_all.setToolTip("Reemplazar todas las coincidencias del documento (se puede deshacer)")
+        icons.bind(self.repl_all, "find-replace", "tone:magenta")
+        self.repl_all.clicked.connect(lambda: self.replaceRequested.emit(True))
+        brow.addWidget(self.repl_one, 1)
+        box.addLayout(brow)
+        brow2 = QHBoxLayout()
+        brow2.addWidget(self.repl_all, 1)
+        box.addLayout(brow2)
         opts = QHBoxLayout()
         self.case = QCheckBox("Mayúsculas")
         self.whole = QCheckBox("Palabra completa")
@@ -616,3 +638,15 @@ class SearchPanel(QWidget):
     def prev(self):
         if self.hits:
             self._goto(self.index - 1)
+
+    def current_hit(self):
+        if 0 <= self.index < len(self.hits):
+            return self.hits[self.index]
+        return None
+
+    def rerun(self, keep_index: int = 0):
+        """Repite la búsqueda tras reemplazar y se coloca en la coincidencia `keep_index`."""
+        self._last = None
+        self.run()
+        if self.hits:
+            self._goto(min(keep_index, len(self.hits) - 1))

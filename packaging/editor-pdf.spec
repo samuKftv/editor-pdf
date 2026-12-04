@@ -22,6 +22,7 @@ datas += collect_data_files("pdf2docx")
 
 hiddenimports = ["editorpdf.ops.convert", "editorpdf.ops.ocr", "editorpdf.ops.sign", "editorpdf.selftest",
                  "PySide6.QtPrintSupport", "PySide6.QtSvg"]
+hiddenimports += collect_submodules("spylls")
 hiddenimports += collect_submodules("pyhanko.sign")
 hiddenimports += collect_submodules("pyhanko.pdf_utils")
 hiddenimports += collect_submodules("pyhanko_certvalidator")

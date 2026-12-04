@@ -186,6 +186,22 @@ QToolButton#TaskButton::menu-arrow {{ image: url({a["down"]}); width: 10px; heig
 #HintBar {{ background: {c.panel_alt}; border-bottom: 1px solid {c.border}; border-left: 4px solid {c.brand2}; }}
 #HintText {{ color: {c.text}; font-size: 10pt; }}
 
+/* ---------- Barra flotante sobre el documento ---------- */
+#FloatBar {{ background: {c.panel}; border: 1px solid {c.border}; border-radius: 12px; }}
+#FloatBarLabel {{ color: {c.muted}; font-size: 9pt; font-weight: 600; padding: 0 4px; }}
+#FloatSeparator {{ background: {c.border}; border: none; }}
+QToolButton#FloatButton {{ background: transparent; border: none; border-radius: 9px; padding: 2px;
+    color: {c.text}; font-weight: 600; }}
+QToolButton#FloatButton:hover {{ background: {c.hover}; }}
+QToolButton#FloatButton:checked {{ background: {c.accent_soft}; }}
+QToolButton#FloatButton:disabled {{ color: {c.muted}; }}
+
+/* ---------- Recorrido guiado ---------- */
+#TourBubble {{ background: {c.panel}; border: 1px solid {c.border}; border-radius: 16px; }}
+#TourStep {{ color: {c.brand2_fg}; font-size: 9pt; font-weight: 700; }}
+#TourTitle {{ color: {c.accent}; font-size: 14pt; font-weight: 700; }}
+#TourText {{ color: {c.text}; font-size: 10.5pt; }}
+
 /* ---------- Barra lateral ---------- */
 #SideHead {{ background: {c.panel}; border-bottom: 1px solid {c.border}; }}
 QToolButton#SideTab {{ background: transparent; border: none; border-radius: 10px; padding: 3px; }}

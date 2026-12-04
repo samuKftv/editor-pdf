@@ -3,12 +3,11 @@ from __future__ import annotations
 
 import datetime as _dt
 import os
-import sys
 
 import pymupdf as fitz
 from PySide6.QtCore import QByteArray, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QIcon, QImage, QKeySequence, QPainter
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, QFileDialog, QHBoxLayout,
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QSplitter,
                                QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -24,10 +23,11 @@ from .ops import forms as F
 from .ops import images as IM
 from .ops import pages as P
 from .ops import sign as S
+from .ops import text as T
 from .ops.fonts import SYSTEM_FONTS
 from .settings import resource_path, settings
 from .stamps import STAMPS, render_stamp
-from .theme import colors, theme
+from .theme import theme
 from .view import tools as TL
 from .view.pdfview import ZOOM_STEPS
 from .widgets.panels import CommentsPanel, OutlinePanel, SearchPanel, ThumbnailsPanel
@@ -63,6 +63,8 @@ class MainWindow(QMainWindow):
         theme().changed.connect(self._on_theme)
         self._update_state()
         SYSTEM_FONTS.start()
+        from .spell import SPELL
+        SPELL.start()
 
     # =================================================================== acciones
     def act(self, key, text, icon=None, slot=None, shortcut=None, checkable=False, tip=None, doc=True):
@@ -149,6 +151,8 @@ class MainWindow(QMainWindow):
         act("fit_page", "Página completa", "fit-to-page-outline", lambda: self._view_call("fit_page"), "Ctrl+9")
         act("actual_size", "Tamaño real", "magnify", lambda: self._view_call("set_zoom", 1.0), "Ctrl+8")
         act("find", "Buscar", "magnify", lambda: self.open_search(None), "Ctrl+F")
+        act("replace", "Reemplazar", "find-replace", self.open_replace, "Ctrl+H",
+            tip="Buscar y reemplazar texto en todo el PDF conservando la fuente y el tamaño")
         act("find_next", "Buscar siguiente", None, lambda: self.search_panel.next(), "F3")
         act("find_prev", "Buscar anterior", None, lambda: self.search_panel.prev(), "Shift+F3")
         act("fullscreen", "Pantalla completa", "fullscreen", self.toggle_fullscreen, "F11", doc=False)
@@ -186,6 +190,8 @@ class MainWindow(QMainWindow):
         # firmar
         act("sign_hand", "Firmar", "signature-freehand", self.sign_default, tip="Colocar tu firma manuscrita")
         act("my_signatures", "Mis firmas", "signature-image", lambda: SD.ManageSignaturesDialog(self).exec(), doc=False)
+        act("logo_stamp", "Sello del centro", "seal", self.logo_stamp_default,
+            tip="Poner el sello con el logo del centro (créalo la primera vez)")
         act("insert_date", "Fecha", "calendar-today", self.insert_date, tip="Insertar la fecha de hoy")
         act("sign_digital", "Firma digital", "certificate-outline", lambda: self.digital_sign(),
             tip="Firmar con un certificado digital (.pfx)")
@@ -219,7 +225,17 @@ class MainWindow(QMainWindow):
             checkable=True, doc=False, tip="Mostrar u ocultar el panel derecho (formato y opciones)")
         act("side_toggle", "Panel lateral", "dock-left", self.toggle_side_panel, checkable=True, doc=False,
             tip="Mostrar u ocultar el panel izquierdo (páginas, marcadores, comentarios y búsqueda)")
+        act("tour", "Recorrido guiado", "map-marker-path", self.start_tour, doc=False,
+            tip="Ver de nuevo la visita rápida por la aplicación")
+        act("compare", "Comparar", "file-compare", self.compare_dialog, doc=False,
+            tip="Comparar con otra versión del PDF y marcar qué ha cambiado")
         act("help_keys", "Atajos de teclado", "keyboard-outline", self.show_shortcuts, doc=False)
+        act("spell", "Corrector ortográfico", "spellcheck", lambda: self.set_spell(self.a["spell"].isChecked()),
+            checkable=True, doc=False, tip="Subrayar en rojo las palabras mal escritas (clic derecho para corregir)")
+        act("rulers", "Reglas", "ruler", lambda: self.set_rulers(self.a["rulers"].isChecked()), checkable=True,
+            doc=False, tip="Mostrar reglas en centímetros alrededor de la página")
+        act("grid", "Cuadrícula", "grid", lambda: self.set_grid(self.a["grid"].isChecked()), checkable=True,
+            doc=False, tip="Mostrar una cuadrícula de 5 mm; al mover párrafos se ajustan a ella")
         for key, text, ic in (("light", "Claro", "white-balance-sunny"), ("dark", "Oscuro", "weather-night"),
                               ("system", "Según Windows", "monitor")):
             act(f"theme_{key}", text, ic, lambda k=key: self.set_theme(k), doc=False)
@@ -323,6 +339,7 @@ class MainWindow(QMainWindow):
         self.comments.deleteRequested.connect(self._delete_annot)
         self.search_panel.resultActivated.connect(self._goto_search)
         self.search_panel.resultsChanged.connect(self._search_marks)
+        self.search_panel.replaceRequested.connect(self.replace_text)
         self.splitter.addWidget(self.side_box)
 
         self.tabs = QTabWidget()
@@ -387,6 +404,8 @@ class MainWindow(QMainWindow):
         self.recent_menu.aboutToShow.connect(self._fill_recent)
         self.stamp_menu = QMenu(self)
         self._fill_stamp_menu()
+        self.logo_menu = QMenu(self)
+        self.logo_menu.aboutToShow.connect(self._fill_logo_menu)
         self.sign_menu = QMenu(self)
         self.sign_menu.aboutToShow.connect(self._fill_sign_menu)
         export = QMenu("Exportar como", self)
@@ -407,7 +426,7 @@ class MainWindow(QMainWindow):
         p.add(a["undo"])
         p.add(a["redo"])
         p.add(a["find"])
-        p.add_more([a["new"], export, None, a["props"], a["close"], None, a["settings"], a["help_keys"],
+        p.add_more([a["new"], export, None, a["props"], a["close"], None, a["settings"], a["help_keys"], a["tour"],
                     a["about"], None, a["quit"]])
 
         p = pages["view"]
@@ -420,7 +439,10 @@ class MainWindow(QMainWindow):
         p.add(a["fit_page"])
         p.add_separator()
         p.add(a["side_toggle"])
+        p.add(a["rulers"])
+        p.add(a["grid"])
         p.add(a["find"])
+        p.add(a["compare"])
         p.add(a["fullscreen"])
         p.add_more([a["actual_size"], None, a["side_thumbs"], a["side_outline"], a["side_comments"],
                     a["props_panel"], None, theme_menu])
@@ -447,7 +469,11 @@ class MainWindow(QMainWindow):
         p.add(a["tool_editimage"])
         p.add(a["add_image"])
         p.add(a["tool_whiteout"])
-        p.add_more([a["watermark"], a["page_numbers"]])
+        p.add(a["replace"])
+        p.add_separator()
+        p.add(a["rulers"])
+        p.add(a["grid"])
+        p.add_more([a["spell"], None, a["watermark"], a["page_numbers"]])
 
         p = pages["pages"]
         p.add(a["rotate_left"])
@@ -475,6 +501,7 @@ class MainWindow(QMainWindow):
 
         p = pages["sign"]
         p.add(a["sign_hand"], self.sign_menu, split=True)
+        p.add(a["logo_stamp"], self.logo_menu, split=True)
         p.add(a["insert_date"])
         p.add(a["my_signatures"])
         p.add_separator()
@@ -645,8 +672,27 @@ class MainWindow(QMainWindow):
     def _tool_class_name(name):
         return name
 
+    def set_spell(self, on: bool):
+        from .spell import SPELL
+        SPELL.set_enabled(on)
+        self.a["spell"].setChecked(bool(on))
+
+    def set_rulers(self, on: bool):
+        settings().set("view/rulers", bool(on))
+        self.a["rulers"].setChecked(bool(on))
+        for i in range(self.tabs.count()):
+            self.tabs.widget(i).view.set_rulers_visible(on)
+
+    def set_grid(self, on: bool):
+        settings().set("view/grid", bool(on))
+        self.a["grid"].setChecked(bool(on))
+        for i in range(self.tabs.count()):
+            self.tabs.widget(i).view.set_grid_visible(on)
+
     def add_document(self, model: PdfDocument, select: bool = True) -> DocumentTab:
         tab = DocumentTab(model, self)
+        tab.view.set_rulers_visible(bool(settings().get("view/rulers", False, bool)))
+        tab.view.set_grid_visible(bool(settings().get("view/grid", False, bool)))
         idx = self.tabs.addTab(tab, tab.title_text())
         close = QToolButton()
         close.setObjectName("TabClose")
@@ -879,6 +925,9 @@ class MainWindow(QMainWindow):
         sp = s.get("win/splitter", None)
         if isinstance(sp, (QByteArray, bytes)) and sp:
             self.splitter.restoreState(sp)
+        self.a["rulers"].setChecked(bool(s.get("view/rulers", False, bool)))
+        self.a["spell"].setChecked(bool(s.get("spell/enabled", True, bool)))
+        self.a["grid"].setChecked(bool(s.get("view/grid", False, bool)))
         self._side_key = None
         self._last_side = "thumbs"
         side = s.get("win/side", "thumbs")
@@ -1100,7 +1149,49 @@ class MainWindow(QMainWindow):
             a = m.addAction(QIcon(_png_pixmap(png)), text)
             a.triggered.connect(lambda _=False, t=text, c=color: self.place_stamp(t, c))
         m.addSeparator()
-        m.addAction("Sello personalizado…", self.custom_stamp)
+        m.addAction(icons.icon("format-text", "tone:indigo"), "Sello de texto personalizado…", self.custom_stamp)
+        m.addSeparator()
+        self._add_logo_stamps(m)
+
+    def _add_logo_stamps(self, m):
+        from .stamps import logo_stamps, render_template
+        for t in logo_stamps()[:10]:
+            png, _w, _h = render_template(t, settings().author, scale=1.5)
+            a = m.addAction(QIcon(_png_pixmap(png)), t["name"])
+            a.triggered.connect(lambda _=False, t=t: self.place_logo_stamp(t))
+        m.addAction(icons.icon("plus", "tone:green"), "Crear sello con logo…", self.create_logo_stamp)
+        m.addAction(icons.icon("stamper", "tone:magenta"), "Mis sellos…", self.manage_logo_stamps)
+
+    def _fill_logo_menu(self):
+        self.logo_menu.clear()
+        self._add_logo_stamps(self.logo_menu)
+
+    def logo_stamp_default(self):
+        from .stamps import logo_stamps
+        items = logo_stamps()
+        if items:
+            self.place_logo_stamp(items[0])
+        else:
+            self.create_logo_stamp()
+
+    def place_logo_stamp(self, t: dict):
+        from .stamps import render_template
+        png, w, h = render_template(t, settings().author)
+        self.set_tool("stamp", factory=lambda tab: TL.PlaceImageTool(tab, png, (w, h), "stamp", t["name"]))
+
+    def create_logo_stamp(self):
+        from .dialogs.stamps import LogoStampDialog
+        dlg = LogoStampDialog(self)
+        if dlg.exec() == QDialog.Accepted:
+            t = dlg.save()
+            self._fill_stamp_menu()
+            if self.current_tab() is not None:
+                self.place_logo_stamp(t)
+
+    def manage_logo_stamps(self):
+        from .dialogs.stamps import ManageStampsDialog
+        ManageStampsDialog(self).exec()
+        self._fill_stamp_menu()
 
     def stamp_default(self):
         self.place_stamp(*STAMPS[0])
@@ -1792,10 +1883,15 @@ class MainWindow(QMainWindow):
     def show_shortcuts(self):
         rows = [("Abrir / Guardar / Guardar como", "Ctrl+O / Ctrl+S / Ctrl+Mayús+S"),
                 ("Deshacer / Rehacer", "Ctrl+Z / Ctrl+Y"), ("Buscar", "Ctrl+F (siguiente: F3)"),
+                ("Buscar y reemplazar", "Ctrl+H"),
                 ("Acercar / Alejar / Ajustar al ancho", "Ctrl++ / Ctrl+- / Ctrl+0"),
                 ("Seleccionar / Mano", "Ctrl+1 / Ctrl+2"), ("Imprimir", "Ctrl+P"), ("Cerrar documento", "Ctrl+W"),
                 ("Al editar texto: aplicar / cancelar", "Ctrl+Intro / Esc"),
                 ("Al editar texto: negrita / cursiva / subrayado", "Ctrl+B / Ctrl+I / Ctrl+U"),
+                ("Al editar texto: mover el párrafo", "Alt + flechas (con Mayús: 10 pt)"),
+                ("Editar texto: seleccionar varios párrafos", "Ctrl+clic o arrastrar en vacío (todos: Ctrl+A)"),
+                ("Párrafos seleccionados: mover / borrar", "Flechas (con Mayús: 10 pt) / Supr"),
+                ("Al arrastrar un párrafo: en línea recta / sin guías", "Mayús / Alt"),
                 ("Pantalla completa", "F11")]
         html = "<table cellspacing='0' cellpadding='5'>" + "".join(
             f"<tr><td>{a}</td><td><b>{b}</b></td></tr>" for a, b in rows) + "</table>"
@@ -1812,6 +1908,152 @@ class MainWindow(QMainWindow):
             return
         self.show_side("search")
         self.search_panel.focus(text)
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        if not getattr(self, "_tour_checked", False):
+            self._tour_checked = True
+            QTimer.singleShot(700, self._maybe_tour)
+
+    def _maybe_tour(self):
+        from PySide6.QtGui import QGuiApplication
+        if (settings().get("tour/done", False, bool) or QGuiApplication.platformName() == "offscreen"
+                or os.environ.get("EDITORPDF_NO_TOUR")):
+            return
+        self.start_tour()
+
+    def start_tour(self):
+        from .widgets.tour import TourOverlay
+        self.set_section(0)
+        steps = [
+            (self.rail, "El menú de tareas",
+             "Elige aquí lo que quieres hacer: Ver, Comentar, Editar, Páginas, Formularios, Firmar o Convertir. "
+             "Cada sección tiene su propio color."),
+            (self.task_area.pages, "Botones grandes",
+             "Aquí aparecen los botones de la sección elegida. Pasa el ratón por encima para ver qué hace cada uno "
+             "y su atajo de teclado. Los que tienen una flecha ofrecen más opciones."),
+            (self.task_area.hint_bar, "La línea de ayuda",
+             "Te explica en todo momento qué hacer con la herramienta que has elegido."),
+            (self.header, "Siempre a mano",
+             "Guardar, Deshacer y Rehacer están siempre arriba (Ctrl+S, Ctrl+Z y Ctrl+Y)."),
+            (self.stack, "¡A trabajar!",
+             "Abre un PDF (o arrástralo a la ventana) o elige una de las tareas habituales. Puedes repetir esta "
+             "visita cuando quieras en Inicio → Más → Recorrido guiado."),
+        ]
+        self._tour = TourOverlay(self, steps)
+
+    def compare_dialog(self):
+        """Compara el documento abierto (versión nueva) con otra versión y abre el resultado marcado."""
+        from .document import open_fitz
+        from .ops.compare import compare_documents
+        tab = self.current_tab()
+        filt = "Documentos PDF (*.pdf)"
+        if tab is not None:
+            new_doc, new_name = tab.model.doc, tab.model.title
+        else:
+            f, _ = QFileDialog.getOpenFileName(self, "Comparar: elige la versión NUEVA", settings().last_dir, filt)
+            if not f:
+                return
+            try:
+                new_doc, _c = open_fitz(f)
+            except Exception as exc:  # noqa: BLE001
+                QMessageBox.warning(self, "Comparar", f"No se pudo abrir el archivo:\n{exc}")
+                return
+            new_name = os.path.basename(f)
+        f, _ = QFileDialog.getOpenFileName(self, f"Comparar «{new_name}» con la versión ANTERIOR",
+                                           settings().last_dir, filt)
+        if not f:
+            return
+        try:
+            old_doc, _c = open_fitz(f)
+        except PasswordRequired:
+            QMessageBox.warning(self, "Comparar", "El PDF anterior tiene contraseña. Ábrelo, quítale la contraseña "
+                                "y vuelve a intentarlo.")
+            return
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "Comparar", f"No se pudo abrir el archivo:\n{exc}")
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            out, st = compare_documents(old_doc, new_doc)
+            data = out.tobytes(garbage=1, deflate=True)
+        finally:
+            QApplication.restoreOverrideCursor()
+        base = os.path.splitext(new_name)[0]
+        self.add_document(PdfDocument.from_bytes(data, display_name=f"Comparación - {base}.pdf"))
+        self.show_side("comments")
+        if not st["pages"]:
+            QMessageBox.information(self, "Comparar", "No hay diferencias de texto entre las dos versiones.")
+            return
+        n = len(st["pages"])
+        QMessageBox.information(
+            self, "Comparar",
+            f"Hay cambios en {n} página{'s' if n != 1 else ''}:\n\n"
+            f"  • {st['added']} palabras añadidas (en verde)\n"
+            f"  • {st['changed']} palabras cambiadas (en ámbar; la nota dice cómo era antes)\n"
+            f"  • {st['removed']} palabras eliminadas (notas rojas)\n\n"
+            "Tienes la lista completa en el panel «Comentarios». El resultado es un documento nuevo: "
+            "guárdalo si quieres conservarlo.")
+
+    def open_replace(self):
+        if self.current_tab() is None:
+            return
+        self.show_side("search")
+        sp = self.search_panel
+        if not sp.edit.text().strip():
+            sp.edit.setFocus()
+        else:
+            sp.repl.setFocus()
+            sp.repl.selectAll()
+
+    def replace_text(self, all_: bool):
+        """Reemplaza en el texto del PDF lo que hay en el panel Buscar (conserva fuente y tamaño)."""
+        tab = self.current_tab()
+        sp = self.search_panel
+        if tab is None:
+            return
+        needle = sp.edit.text().strip()
+        repl = sp.repl.text()
+        if not needle:
+            self.show_status("Escribe primero el texto que quieres buscar.")
+            sp.edit.setFocus()
+            return
+        case, whole = sp.case.isChecked(), sp.whole.isChecked()
+        if all_:
+            if not sp.hits or sp._last != (sp.edit.text(), case, whole):
+                sp.run()
+            n_hits = len(sp.hits)
+            if not n_hits:
+                self.show_status("No hay nada que reemplazar.")
+                return
+            r = QMessageBox.question(self, "Reemplazar todo",
+                                     f"¿Reemplazar las {n_hits} apariciones de «{needle}» por «{repl}» en todo el "
+                                     "documento?\n\nSe conservan la fuente, el tamaño y el color. Puedes deshacerlo "
+                                     "con Ctrl+Z.")
+            if r != QMessageBox.Yes:
+                return
+            only, keep = None, 0
+        else:
+            hit = sp.current_hit()
+            if hit is None or sp._last != (sp.edit.text(), case, whole):
+                sp.run()
+                return
+            only, keep = (hit[0], hit[1]), sp.index
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            pages_before = sorted({h[0] for h in sp.hits}) if only is None else [only[0]]
+            with tab.model.edit("Reemplazar texto", pages=pages_before):
+                n, changed = T.replace_text(tab.model.doc, needle, repl, tab.resolver(), case, whole,
+                                            pages=pages_before, only=only)
+                tab.model.fonts_inserted = True
+        finally:
+            QApplication.restoreOverrideCursor()
+        for p in changed:
+            tab.invalidate_text(p)
+        if all_:
+            self.show_status(f"Se han hecho {n} reemplazo{'s' if n != 1 else ''}." if n else
+                        "No se pudo reemplazar: el texto está partido de forma especial en el PDF.")
+        sp.rerun(keep)
 
     def _goto_search(self, pno, rect):
         v = self.view()

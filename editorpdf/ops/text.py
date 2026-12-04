@@ -420,36 +420,166 @@ def apply_block_edit(page: fitz.Page, block: EditBlock, paragraphs: list[list[Ru
     ``offset`` desplaza el bloque (coordenadas PDF sin rotar) y ``width`` fija un ancho nuevo
     (el texto se reparte en líneas con ese ancho). El tamaño de letra nunca se reduce.
     """
-    dx, dy = offset
-
     def work():
         remove_text_in_lines(page, block.line_rects)
-        if not any(r.text.strip() for p in paragraphs for r in p):
-            return None
-        html, css, archive = build_html(paragraphs, block.align, block.line_height, resolver)
-        rect = fitz.Rect(block.rect)
-        rect = fitz.Rect(rect.x0 + dx, rect.y0 + dy, rect.x1 + dx, rect.y1 + dy)
-        max_x1 = page.rect.width - 4
-        if width is not None:
-            rect.x1 = min(max_x1, rect.x0 + max(width, 12.0))
-        else:
-            # margen generoso: la medida aproximada no debe partir una línea que el usuario escribió en una sola
-            needed = measure_paragraphs(paragraphs) * 1.08 + 8
-            if block.single_line or needed > rect.width:
-                if block.align == "center":
-                    extra = max(0.0, needed - rect.width) / 2
-                    rect.x0 = max(2, rect.x0 - extra)
-                    rect.x1 = min(max_x1, rect.x1 + extra)
-                elif block.align == "right":
-                    rect.x0 = max(2, min(rect.x0, rect.x1 - needed))
-                elif block.single_line:
-                    rect.x1 = min(max_x1, max(rect.x1, rect.x0 + needed))
-            else:
-                rect.x1 = min(max_x1, rect.x1 + 1.5)
-        return place_html(page, rect, html, css, archive, baseline=block.baseline + dy,
-                          origin_x=block.origin_x + dx, align=block.align)
+        return _place_block(page, block, paragraphs, resolver, offset, width)
 
     return _with_unrotated(page, work)
+
+
+def _place_block(page: fitz.Page, block: EditBlock, paragraphs: list[list[Run]], resolver: FontResolver,
+                 offset: tuple[float, float] = (0.0, 0.0), width: float | None = None) -> fitz.Rect | None:
+    """Escribe ``paragraphs`` en la posición del bloque desplazada ``offset`` (página sin rotar)."""
+    dx, dy = offset
+    if not any(r.text.strip() for p in paragraphs for r in p):
+        return None
+    html, css, archive = build_html(paragraphs, block.align, block.line_height, resolver)
+    rect = fitz.Rect(block.rect)
+    rect = fitz.Rect(rect.x0 + dx, rect.y0 + dy, rect.x1 + dx, rect.y1 + dy)
+    max_x1 = page.rect.width - 4
+    if width is not None:
+        rect.x1 = min(max_x1, rect.x0 + max(width, 12.0))
+    else:
+        # margen generoso: la medida aproximada no debe partir una línea que el usuario escribió en una sola
+        needed = measure_paragraphs(paragraphs) * 1.08 + 8
+        if block.single_line or needed > rect.width:
+            if block.align == "center":
+                extra = max(0.0, needed - rect.width) / 2
+                rect.x0 = max(2, rect.x0 - extra)
+                rect.x1 = min(max_x1, rect.x1 + extra)
+            elif block.align == "right":
+                rect.x0 = max(2, min(rect.x0, rect.x1 - needed))
+            elif block.single_line:
+                rect.x1 = min(max_x1, max(rect.x1, rect.x0 + needed))
+        else:
+            rect.x1 = min(max_x1, rect.x1 + 1.5)
+    return place_html(page, rect, html, css, archive, baseline=block.baseline + dy,
+                      origin_x=block.origin_x + dx, align=block.align)
+
+
+def move_blocks(page: fitz.Page, moves: list[tuple[EditBlock, tuple[float, float]]],
+                resolver: FontResolver) -> list[fitz.Rect | None]:
+    """Mueve varios bloques a la vez: primero borra todos y luego los vuelve a escribir.
+
+    Así un bloque que se coloca donde estaba otro de la misma selección no se borra por error.
+    """
+
+    def work():
+        for block, _off in moves:
+            remove_text_in_lines(page, block.line_rects)
+        return [_place_block(page, block, block.paragraphs, resolver, off) for block, off in moves]
+
+    return _with_unrotated(page, work)
+
+
+def _pattern(needle: str, case: bool, whole: bool):
+    import re
+    body = re.escape(needle)
+    if whole:
+        body = rf"(?<!\w){body}(?!\w)"
+    return re.compile(body, 0 if case else re.IGNORECASE)
+
+
+def replace_in_block(block: EditBlock, needle: str, repl: str, case: bool = False, whole: bool = False,
+                     only_index: int | None = None) -> int:
+    """Sustituye ``needle`` por ``repl`` dentro de los fragmentos del bloque conservando su estilo.
+
+    Si una coincidencia abarca varios fragmentos con estilos distintos, el texto nuevo toma el
+    estilo del primero. ``only_index`` sustituye solo esa coincidencia (contando desde 0 en el
+    bloque). Devuelve el número de sustituciones.
+    """
+    if not needle:
+        return 0
+    pat = _pattern(needle, case, whole)
+    count = 0
+    seen = 0
+    for para in block.paragraphs:
+        if not para:
+            continue
+        full = "".join(r.text for r in para)
+        matches = list(pat.finditer(full))
+        if only_index is not None:
+            k = only_index - seen
+            seen += len(matches)
+            matches = [matches[k]] if 0 <= k < len(matches) else []
+        if not matches:
+            continue
+        # posición de inicio de cada fragmento
+        starts = []
+        pos = 0
+        for r in para:
+            starts.append(pos)
+            pos += len(r.text)
+        for m in reversed(matches):
+            a, b = m.span()
+            first = max(i for i, st in enumerate(starts) if st <= a)
+            for i in range(len(para) - 1, -1, -1):
+                st = starts[i]
+                en = st + len(para[i].text)
+                if en <= a or st >= b:
+                    continue
+                t = para[i].text
+                lo, hi = max(a, st) - st, min(b, en) - st
+                para[i].text = t[:lo] + (repl if i == first else "") + t[hi:]
+            count += 1
+    return count
+
+
+def count_in_block(block: EditBlock, needle: str, case: bool = False, whole: bool = False) -> int:
+    pat = _pattern(needle, case, whole)
+    return sum(len(pat.findall("".join(r.text for r in p))) for p in block.paragraphs)
+
+
+def replace_text(doc: fitz.Document, needle: str, repl: str, resolver: FontResolver, case: bool = False,
+                 whole: bool = False, pages: list[int] | None = None,
+                 only: tuple[int, fitz.Rect] | None = None) -> tuple[int, list[int]]:
+    """Busca y reemplaza en el texto del PDF conservando fuente, tamaño y color.
+
+    ``only`` = (página, rectángulo de la coincidencia) reemplaza solo esa. Devuelve
+    (número de sustituciones, páginas modificadas).
+    """
+    if not needle:
+        return 0, []
+    total = 0
+    changed: list[int] = []
+    targets = [only[0]] if only else (pages if pages is not None else range(doc.page_count))
+    for pno in targets:
+        page = doc.load_page(pno)
+        items = []
+        for b in text_blocks(page):
+            br = fitz.Rect(b["bbox"])
+            if only and not br.intersects(only[1]):
+                continue
+            eb = extract_block(page, b, resolver, pno)
+            n_here = count_in_block(eb, needle, case, whole)
+            if not n_here:
+                continue
+            idx = None
+            if only:
+                # ¿qué coincidencia del bloque es la elegida? las de antes en orden de lectura
+                hits = [r for r in page.search_for(needle) if fitz.Rect(r).intersects(br)]
+                hits.sort(key=lambda r: (round(r.y0, 1), r.x0))
+                target = fitz.Rect(only[1])
+                idx = next((i for i, r in enumerate(hits) if (fitz.Rect(r) & target).get_area() > 0), 0)
+                idx = min(idx, n_here - 1)
+            n = replace_in_block(eb, needle, repl, case, whole, only_index=idx)
+            if n:
+                items.append(eb)
+                total += n
+            if only:
+                break
+        if not items:
+            continue
+
+        def work(items=items, page=page):
+            for eb in items:
+                remove_text_in_lines(page, eb.line_rects)
+            for eb in items:
+                _place_block(page, eb, eb.paragraphs, resolver)
+
+        _with_unrotated(page, work)
+        changed.append(pno)
+    return total, changed
 
 
 def insert_text(page: fitz.Page, rect: fitz.Rect, paragraphs: list[list[Run]], align: str = "left",

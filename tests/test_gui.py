@@ -296,3 +296,91 @@ def test_move_paragraph_snaps_to_guides(app, tmp_path):
     assert final.y0 > moved.y0 + 100
     tab.model.set_modified(False)
     w.close()
+
+
+def test_select_align_nudge_and_delete_paragraphs(app, tmp_path):
+    """Selección de varios párrafos: alinear, repartir, mover con flechas, deshacer y borrar."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from editorpdf.mainwindow import MainWindow
+    d = fitz.open()
+    p = d.new_page()
+    p.insert_text((72, 100), "Primero", fontsize=12, fontname="helv")
+    p.insert_text((90, 160), "Segundo bloque", fontsize=12, fontname="helv")
+    p.insert_text((110, 300), "Tercero", fontsize=12, fontname="helv")
+    path = str(tmp_path / "seleccion.pdf")
+    d.save(path)
+    w = MainWindow()
+    w.resize(1200, 900)
+    w.show()
+    assert w.open_file(path)
+    app.processEvents()
+    tab = w.current_tab()
+    view = tab.view
+    w.set_tool("edittext")
+    tool = view.tool
+
+    def blocks():
+        return sorted((fitz.Rect(b[:4]) for b in tab.model.doc.load_page(0).get_text("blocks")), key=lambda r: r.y0)
+
+    def vp(x, y):
+        return view.local_to_viewport(0, view.pdf_point_to_local(0, fitz.Point(x, y))).toPoint()
+
+    QTest.mouseClick(view.viewport(), Qt.LeftButton, Qt.ControlModifier, vp(80, 96))
+    QTest.mouseClick(view.viewport(), Qt.LeftButton, Qt.ControlModifier, vp(120, 156))
+    app.processEvents()
+    assert len(tool._sel) == 2 and tool.align_bar.isVisible()
+    tool.align("left")
+    b = blocks()
+    assert abs(b[0].x0 - b[1].x0) < 0.6
+    QTest.keyClick(view, Qt.Key_A, Qt.ControlModifier)
+    assert len(tool._sel) == 3
+    tool.align("vdist")
+    b = blocks()
+    assert abs((b[1].y0 - b[0].y1) - (b[2].y0 - b[1].y1)) < 1.0
+    before = blocks()
+    for _ in range(2):
+        QTest.keyClick(view, Qt.Key_Right, Qt.ShiftModifier)
+    tool._flush_nudge()
+    after = blocks()
+    assert all(abs(a.x0 - (o.x0 + 20)) < 0.6 for a, o in zip(after, before))
+    w.undo()
+    assert all(abs(a.x0 - o.x0) < 0.6 for a, o in zip(blocks(), before))
+    QTest.mouseClick(view.viewport(), Qt.LeftButton, Qt.ControlModifier, vp(before[0].x0 + 5, before[0].y0 + 6))
+    QTest.keyClick(view, Qt.Key_Delete)
+    assert len(blocks()) == 2
+    tab.model.set_modified(False)
+    w.close()
+
+
+def test_rulers_grid_and_spell(app, tmp_path):
+    """Reglas, cuadrícula y corrector ortográfico."""
+    import time
+    from editorpdf.mainwindow import MainWindow
+    from editorpdf.spell import SPELL
+    d = fitz.open()
+    d.new_page().insert_text((72, 100), "Hola", fontsize=12)
+    path = str(tmp_path / "reglas.pdf")
+    d.save(path)
+    w = MainWindow()
+    w.show()
+    assert w.open_file(path)
+    view = w.current_tab().view
+    w.set_rulers(True)
+    w.set_grid(True)
+    assert view.rulers_visible and view._hruler.isVisible() and view.grid_visible
+    view.viewport().grab()
+    w.set_rulers(False)
+    w.set_grid(False)
+    assert not view._hruler.isVisible()
+    SPELL.start()
+    for _ in range(100):
+        if SPELL.available:
+            break
+        time.sleep(0.05)
+    assert SPELL.available
+    assert SPELL.is_correct("prácticas") and SPELL.is_correct("CIFP")
+    assert not SPELL.is_correct("pracitcas")
+    assert "practicas" in SPELL.suggestions("pracitcas")
+    w.current_tab().model.set_modified(False)
+    w.close()

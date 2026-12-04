@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel,
                                QPushButton, QScrollArea, QSlider, QToolButton, QVBoxLayout, QWidget)
 
 from .. import icons
@@ -254,7 +254,8 @@ class PropertiesPanel(QWidget):
             self.body_lay.addWidget(_Row("Opacidad", sl))
         if t != fitz.PDF_ANNOT_FREE_TEXT:
             self._subtitle("Comentario")
-            ed = QPlainTextEdit(props.get("content", ""))
+            from ..spell import SpellPlainTextEdit
+            ed = SpellPlainTextEdit(props.get("content", ""))
             ed.setPlaceholderText("Escribe un comentario…")
             ed.setFixedHeight(90)
             self.body_lay.addWidget(ed)
