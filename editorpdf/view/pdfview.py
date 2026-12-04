@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import pymupdf as fitz
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QImage, QPainter, QPen, QPixmap, QTransform
-from PySide6.QtWidgets import QFrame, QGraphicsItem, QGraphicsScene, QGraphicsView
+from PySide6.QtWidgets import QFrame, QGraphicsItem, QGraphicsProxyWidget, QGraphicsScene, QGraphicsView
 
 from ..document import PdfDocument
 from ..theme import colors, theme
@@ -142,6 +142,8 @@ class PdfView(QGraphicsView):
         self._panning = False
         self._pan_start = QPointF()
         self._space_down = False
+        self._editor_mouse = False  # el ratón está interactuando con un editor incrustado
+        self._cursor_on_editor = False
         self._search_marks: dict[int, list[QRectF]] = {}
         self._search_current: tuple[int, int] | None = None
         self._selection_marks: dict[int, list[QRectF]] = {}
@@ -569,7 +571,36 @@ class PdfView(QGraphicsView):
         pdf = self.local_to_pdf(index, local)
         return ToolEvent(index, local, pdf, scene, ev.button(), ev.buttons(), ev.modifiers(), ev)
 
+    # ------------------------------------------------------------------ editores incrustados
+    def editing_proxy(self) -> QGraphicsProxyWidget | None:
+        """Editor incrustado en la página (texto, cuadro de texto, campo…) que tiene el foco del teclado."""
+        sc = self.scene()
+        item = sc.focusItem() if sc is not None else None
+        while item is not None:
+            if isinstance(item, QGraphicsProxyWidget) and item.isVisible():
+                return item
+            item = item.parentItem()
+        return None
+
+    def proxy_at(self, pos) -> QGraphicsProxyWidget | None:
+        """Editor incrustado bajo un punto del área visible (coordenadas del viewport)."""
+        pt = pos.toPoint() if hasattr(pos, "toPoint") else pos
+        for item in self.items(pt):
+            it = item
+            while it is not None:
+                if isinstance(it, QGraphicsProxyWidget) and it.isVisible():
+                    return it
+                it = it.parentItem()
+        return None
+
+    # ------------------------------------------------------------------ ratón
     def mousePressEvent(self, ev):
+        if ev.button() != Qt.MiddleButton and not self._space_down and self.proxy_at(ev.position()) is not None:
+            # clic dentro de un editor: lo gestiona el propio editor (cursor, selección, menú…)
+            self._editor_mouse = True
+            super().mousePressEvent(ev)
+            return
+        self._editor_mouse = False
         if ev.button() == Qt.MiddleButton or (ev.button() == Qt.LeftButton and self._space_down) or (
                 ev.button() == Qt.LeftButton and self._tool is not None and getattr(self._tool, "pans", False)):
             self._panning = True
@@ -583,12 +614,25 @@ class PdfView(QGraphicsView):
         super().mousePressEvent(ev)
 
     def mouseMoveEvent(self, ev):
+        if self._editor_mouse:
+            super().mouseMoveEvent(ev)
+            return
         if self._panning:
             d = ev.position() - self._pan_start
             self._pan_start = ev.position()
             self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - int(d.x()))
             self.verticalScrollBar().setValue(self.verticalScrollBar().value() - int(d.y()))
             ev.accept()
+            return
+        over_editor = not ev.buttons() and not self._space_down and self.proxy_at(ev.position()) is not None
+        if over_editor != self._cursor_on_editor:
+            self._cursor_on_editor = over_editor
+            if over_editor:
+                self.viewport().setCursor(Qt.IBeamCursor)
+            elif self._tool is not None:
+                self.viewport().setCursor(self._tool.cursor())
+        if over_editor:
+            super().mouseMoveEvent(ev)
             return
         if self._tool is not None:
             te = self._make_event(ev)
@@ -602,6 +646,11 @@ class PdfView(QGraphicsView):
         super().mouseMoveEvent(ev)
 
     def mouseReleaseEvent(self, ev):
+        if self._editor_mouse:
+            if not ev.buttons():
+                self._editor_mouse = False
+            super().mouseReleaseEvent(ev)
+            return
         if self._panning and ev.button() in (Qt.MiddleButton, Qt.LeftButton):
             self._panning = False
             if self._space_down or (self._tool is not None and getattr(self._tool, "pans", False)):
@@ -618,12 +667,20 @@ class PdfView(QGraphicsView):
         super().mouseReleaseEvent(ev)
 
     def mouseDoubleClickEvent(self, ev):
+        if ev.button() != Qt.MiddleButton and self.proxy_at(ev.position()) is not None:
+            self._editor_mouse = True
+            super().mouseDoubleClickEvent(ev)
+            return
         if self._tool is not None and self._tool.double_click(self._make_event(ev)):
             ev.accept()
             return
         super().mouseDoubleClickEvent(ev)
 
     def contextMenuEvent(self, ev):
+        if self.proxy_at(ev.pos()) is not None:
+            # menú contextual propio del editor (deshacer, cortar, copiar, pegar…)
+            super().contextMenuEvent(ev)
+            return
         scene = self.mapToScene(ev.pos())
         idx = self.page_at(scene)
         local = scene - self.pages[idx].pos() if idx >= 0 else QPointF()
@@ -642,9 +699,15 @@ class PdfView(QGraphicsView):
             self.verticalScrollBar().setValue(self.verticalScrollBar().value() + 18)
 
     def keyPressEvent(self, ev):
-        if ev.key() == Qt.Key_Space and not ev.isAutoRepeat() and not self._space_down:
-            self._space_down = True
-            self.viewport().setCursor(Qt.OpenHandCursor)
+        if self.editing_proxy() is not None:
+            # escribiendo en un editor incrustado: todas las teclas (espacio, flechas, Inicio/Fin,
+            # Supr, Intro…) son para el editor, no para navegar ni para la herramienta
+            super().keyPressEvent(ev)
+            return
+        if ev.key() == Qt.Key_Space and not ev.modifiers():
+            if not ev.isAutoRepeat() and not self._space_down:
+                self._space_down = True
+                self.viewport().setCursor(Qt.OpenHandCursor)
             ev.accept()
             return
         if self._tool is not None and self._tool.key_press(ev):
@@ -663,15 +726,20 @@ class PdfView(QGraphicsView):
             super().keyPressEvent(ev)
 
     def keyReleaseEvent(self, ev):
-        if ev.key() == Qt.Key_Space and not ev.isAutoRepeat():
-            self._space_down = False
-            self.viewport().setCursor(self._tool.cursor() if self._tool else QCursor(Qt.ArrowCursor))
+        if ev.key() == Qt.Key_Space and not ev.isAutoRepeat() and self._space_down:
+            self._release_space()
             ev.accept()
             return
         super().keyReleaseEvent(ev)
 
-    def focusOutEvent(self, ev):
+    def _release_space(self):
         self._space_down = False
+        self.viewport().setCursor(self._tool.cursor() if self._tool else QCursor(Qt.ArrowCursor))
+
+    def focusOutEvent(self, ev):
+        if self._space_down:
+            self._release_space()
+        self._editor_mouse = False
         super().focusOutEvent(ev)
 
 

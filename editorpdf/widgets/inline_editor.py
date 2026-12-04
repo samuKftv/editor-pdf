@@ -1,7 +1,7 @@
 """Editor de texto enriquecido incrustado sobre la página (editar/añadir texto, cuadros de texto)."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QPalette, QTextCharFormat, QTextCursor, QTextFormat,
                            QTextOption)
 from PySide6.QtWidgets import QFrame, QGraphicsProxyWidget, QTextEdit
@@ -52,8 +52,21 @@ class _KeyFilter(QObject):
         super().__init__(editor)
         self.editor = editor
 
+    _FORMAT_KEYS = (Qt.Key_B, Qt.Key_I, Qt.Key_U)
+
+    def _is_format_key(self, ev) -> bool:
+        mods = ev.modifiers() & ~Qt.KeypadModifier
+        return mods == Qt.ControlModifier and ev.key() in self._FORMAT_KEYS
+
     def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.ShortcutOverride and (self._is_format_key(ev) or ev.key() == Qt.Key_Escape):
+            ev.accept()  # que no los capture ningún atajo de la ventana
+            return True
         if ev.type() == QEvent.KeyPress:
+            if self._is_format_key(ev):
+                {Qt.Key_B: self.editor.toggle_bold, Qt.Key_I: self.editor.toggle_italic,
+                 Qt.Key_U: self.editor.toggle_underline}[ev.key()]()
+                return True
             if ev.key() == Qt.Key_Escape:
                 self.editor.cancelRequested.emit()
                 return True
@@ -83,7 +96,7 @@ class InlineTextEditor(QTextEdit):
         bg = background or QColor(255, 255, 255)
         pal.setColor(QPalette.Base, bg)
         pal.setColor(QPalette.Text, QColor(0, 0, 0))
-        pal.setColor(QPalette.Highlight, QColor(47, 107, 237, 120))
+        pal.setColor(QPalette.Highlight, QColor(56, 48, 137, 95))  # índigo corporativo translúcido
         pal.setColor(QPalette.HighlightedText, QColor(0, 0, 0))
         self.setPalette(pal)
         self.setStyleSheet(f"QTextEdit {{ background: rgba({bg.red()},{bg.green()},{bg.blue()},{bg.alpha()});"
@@ -98,6 +111,8 @@ class InlineTextEditor(QTextEdit):
         self._min_w = 20.0
         self._min_h = 12.0
         self._fixed_width = wrap_width
+        # sin tamaño mínimo propio de QTextEdit: el área que recibe clics coincide con el texto visible
+        self.setMinimumSize(1, 1)
 
     # ------------------------------------------------------------------ contenido
     def choice_index(self, choice: FontChoice) -> int:
@@ -180,6 +195,17 @@ class InlineTextEditor(QTextEdit):
     def plain(self) -> str:
         return self.toPlainText()
 
+    def focus_editor(self):
+        """Devuelve el foco del teclado al editor (p. ej. tras pulsar un botón del panel de formato)."""
+        proxy = self.graphicsProxyWidget()
+        if proxy is not None and proxy.scene() is not None:
+            for view in proxy.scene().views():
+                if view.isVisible():
+                    view.setFocus(Qt.OtherFocusReason)
+                    break
+            proxy.setFocus(Qt.OtherFocusReason)
+        self.setFocus(Qt.OtherFocusReason)
+
     # ------------------------------------------------------------------ formato de la selección
     def set_size(self, pt: float):
         fmt = QTextCharFormat()
@@ -200,6 +226,15 @@ class InlineTextEditor(QTextEdit):
         fmt = QTextCharFormat()
         fmt.setFontUnderline(on)
         self._apply_to_selection_or_all(fmt)
+
+    def toggle_bold(self):
+        self.set_bold(not self.currentCharFormat().font().bold())
+
+    def toggle_italic(self):
+        self.set_italic(not self.currentCharFormat().font().italic())
+
+    def toggle_underline(self):
+        self.set_underline(not self.currentCharFormat().font().underline())
 
     def set_color(self, color: QColor):
         fmt = QTextCharFormat()
@@ -225,6 +260,12 @@ class InlineTextEditor(QTextEdit):
         self.formatChanged.emit()
 
     # ------------------------------------------------------------------ tamaño
+    def minimumSizeHint(self):
+        return QSize(1, 1)
+
+    def sizeHint(self):
+        return self.size()
+
     def set_min_size(self, w: float, h: float):
         self._min_w = w
         self._min_h = h

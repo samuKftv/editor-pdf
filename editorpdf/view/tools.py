@@ -15,7 +15,7 @@ from ..ops import annots as A
 from ..ops import forms as F
 from ..ops import images as IM
 from ..ops import text as T
-from ..theme import colors
+from ..theme import BRAND_INDIGO, colors
 from ..widgets.inline_editor import EditorProxy, InlineTextEditor
 from .pdfview import ToolEvent, cosmetic_pen
 
@@ -399,7 +399,7 @@ class SelectTool(Tool):
         if te.button != Qt.LeftButton:
             return False
         if self._field_proxy is not None:
-            if self._field_proxy.isUnderMouse():
+            if self._field_proxy.sceneBoundingRect().contains(te.scene):
                 return False
             self._close_field_editor(commit=True)
         self.view.setFocus()
@@ -609,7 +609,7 @@ class SelectTool(Tool):
         f = editor.font()
         f.setPointSizeF(size * 72 / 96)
         editor.setFont(f)
-        editor.setStyleSheet("QLineEdit, QPlainTextEdit { background: #fffbe6; border: 1px solid #2f6bed;"
+        editor.setStyleSheet("QLineEdit, QPlainTextEdit { background: #fffbe6; border: 1px solid %s;" % BRAND_INDIGO +
                              " color: black; padding: 0 1px; border-radius: 0; }")
         val = w.field_value or ""
         if multiline:
@@ -1098,7 +1098,7 @@ class FreeTextTool(RectTool):
 
     def press(self, te):
         if self.proxy is not None:
-            if self.proxy.isUnderMouse():
+            if self.proxy.sceneBoundingRect().contains(te.scene):
                 return False
             self.commit()
             return True
@@ -1128,15 +1128,14 @@ class FreeTextTool(RectTool):
         run = T.Run(text, choice, size, color=(color.redF(), color.greenF(), color.blueF()))
         ed.set_paragraphs([[run]] if text else [[]], default=run)
         ed.set_min_size(local.width(), max(local.height(), size * 1.4))
-        ed.setStyleSheet(ed.styleSheet() + " QTextEdit { border: 1px dashed #2f6bed; }")
+        ed.setStyleSheet(ed.styleSheet() + f" QTextEdit {{ border: 1px dashed {BRAND_INDIGO}; }}")
         ed.commitRequested.connect(self.commit)
         ed.cancelRequested.connect(self.cancel)
         self.editor = ed
         self.proxy = EditorProxy(ed, self.view.pages[pno], local)
         self._items.append(self.proxy)
         self.target = (pno, local, xref)
-        self.proxy.setFocus()
-        ed.setFocus()
+        ed.focus_editor()
         self.ctx.text_editor_changed(ed)
 
     def commit(self):
@@ -1230,7 +1229,7 @@ class EditTextTool(Tool):
         if te.button != Qt.LeftButton:
             return False
         if self.proxy is not None:
-            if self.proxy.isUnderMouse():
+            if self.proxy.sceneBoundingRect().contains(te.scene):
                 return False
             self.commit()
             return True
@@ -1273,8 +1272,7 @@ class EditTextTool(Tool):
         ed.document().contentsChanged.connect(self._update_frame)
         self.editor = ed
         self.block = block
-        self.proxy.setFocus()
-        ed.setFocus()
+        ed.focus_editor()
         ed.moveCursor(ed.textCursor().MoveOperation.End)
         self.ctx.text_editor_changed(ed)
 
@@ -1349,7 +1347,7 @@ class AddTextTool(Tool):
         if te.button != Qt.LeftButton:
             return False
         if self.proxy is not None:
-            if self.proxy.isUnderMouse():
+            if self.proxy.sceneBoundingRect().contains(te.scene):
                 return False
             self.commit()
             return True
@@ -1365,15 +1363,14 @@ class AddTextTool(Tool):
                     st.rgb("text.color") or (0, 0, 0))
         ed.set_paragraphs([[]], default=run)
         ed.set_min_size(30, size * 1.3)
-        ed.setStyleSheet(ed.styleSheet() + " QTextEdit { border: 1px dashed #2f6bed; }")
+        ed.setStyleSheet(ed.styleSheet() + f" QTextEdit {{ border: 1px dashed {BRAND_INDIGO}; }}")
         ed.commitRequested.connect(self.commit)
         ed.cancelRequested.connect(self.cancel)
         self.editor = ed
         self.proxy = EditorProxy(ed, self.view.pages[te.page], local)
         self._items.append(self.proxy)
         self.target = (te.page, local)
-        self.proxy.setFocus()
-        ed.setFocus()
+        ed.focus_editor()
         self.ctx.text_editor_changed(ed)
         return True
 

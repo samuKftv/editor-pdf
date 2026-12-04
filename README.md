@@ -24,7 +24,7 @@ Requisitos: Windows 10 u 11 de 64 bits. No necesita conexión a internet ni cuen
 
 **Ver y navegar**
 - Pestañas para varios documentos, miniaturas, marcadores (índice editable), lista de comentarios y búsqueda con resaltado.
-- Zoom, ajuste al ancho o a la página, pantalla completa, tema claro/oscuro (o según Windows).
+- Zoom, ajuste al ancho o a la página, pantalla completa, tema claro/oscuro (o según Windows) con colores corporativos (índigo, turquesa y magenta).
 - Arrastrar y soltar archivos, documentos recientes, deshacer y rehacer hasta 50 pasos (Ctrl+Z / Ctrl+Y).
 
 **Comentar y marcar**
@@ -34,7 +34,7 @@ Requisitos: Windows 10 u 11 de 64 bits. No necesita conexión a internet ni cuen
 - Mover, redimensionar y cambiar color, grosor u opacidad de cualquier comentario; aplanarlos.
 
 **Editar contenido**
-- Editar el texto existente del PDF conservando fuente, tamaño, color y posición (negrita, cursiva, subrayado…).
+- Editar el texto existente del PDF conservando fuente, tamaño, color y posición (negrita, cursiva, subrayado…), con un editor completo: espacios, flechas, Inicio/Fin, selección con ratón o Mayús, copiar/pegar y deshacer.
 - Añadir texto nuevo, tapar zonas (típex), insertar, mover, redimensionar, sustituir y eliminar imágenes.
 - Marca de agua (texto o imagen) y numeración de páginas.
 
@@ -64,7 +64,9 @@ Requisitos: Windows 10 u 11 de 64 bits. No necesita conexión a internet ni cuen
 | Deshacer / Rehacer | Ctrl+Z / Ctrl+Y |
 | Buscar / siguiente / anterior | Ctrl+F / F3 / Mayús+F3 |
 | Acercar / Alejar / Ajustar al ancho | Ctrl++ / Ctrl+- / Ctrl+0 |
-| Seleccionar / Mano | Ctrl+1 / Ctrl+2 (o mantener la barra espaciadora) |
+| Seleccionar / Mano | Ctrl+1 / Ctrl+2 (o mantener la barra espaciadora fuera de un texto) |
+| Al editar texto: aplicar / cancelar | Ctrl+Intro (o clic fuera) / Esc |
+| Al editar texto: negrita / cursiva / subrayado | Ctrl+B / Ctrl+I / Ctrl+U |
 | Imprimir | Ctrl+P |
 | Cerrar documento | Ctrl+W |
 | Pantalla completa | F11 |

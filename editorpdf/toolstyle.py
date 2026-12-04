@@ -12,7 +12,7 @@ DEFAULTS = {
     "strike.color": "#e03131",
     "squiggly.color": "#2f6bed",
     "note.color": "#ffc400",
-    "ink.color": "#2f6bed",
+    "ink.color": "#383089",
     "ink.width": 2.0,
     "ink.opacity": 1.0,
     "shape.stroke": "#e03131",
@@ -36,6 +36,10 @@ DEFAULTS = {
 # Paleta rápida para los selectores de color
 SWATCHES = ["#000000", "#5c5f66", "#ffffff", "#e03131", "#f76707", "#ffd400", "#1e9e4a", "#0ca678",
             "#2f6bed", "#1a3a8f", "#7048e8", "#d6336c"]
+# Colores corporativos (índigo, turquesa y magenta) y sus tonos claros para resaltar
+BRAND_SWATCHES = [("#383089", "Índigo corporativo"), ("#59bdb3", "Turquesa corporativo"),
+                  ("#c80e81", "Magenta corporativo"), ("#9c96d8", "Índigo claro"),
+                  ("#aee0db", "Turquesa claro"), ("#f2a5d3", "Magenta claro")]
 
 
 def hex_to_rgb(h: str):

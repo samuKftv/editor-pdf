@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy,
                                QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -91,7 +91,8 @@ class RibbonTab(QWidget):
         if self._count:
             sep = QFrame()
             sep.setObjectName("RibbonSeparator")
-            sep.setFrameShape(QFrame.VLine)
+            sep.setFrameShape(QFrame.NoFrame)
+            sep.setFixedWidth(1)
             self._lay.insertWidget(self._lay.count() - 1, sep)
         g = RibbonGroup(title)
         self._lay.insertWidget(self._lay.count() - 1, g)
@@ -169,11 +170,29 @@ class Ribbon(QWidget):
         self.file_button.setMenu(menu)
 
     def add_quick(self, action: QAction):
+        """Botón de acceso rápido en la banda superior (iconos claros sobre el color corporativo)."""
+        from .. import icons
         b = QToolButton()
         b.setObjectName("QuickButton")
-        b.setDefaultAction(action)
         b.setIconSize(QSize(18, 18))
         b.setAutoRaise(True)
         b.setFocusPolicy(Qt.NoFocus)
+        b.setCursor(Qt.PointingHandCursor)
+        b.clicked.connect(action.trigger)
+
+        def sync():
+            b.setEnabled(action.isEnabled())
+            b.setVisible(action.isVisible())
+            tip = action.toolTip()
+            sc = action.shortcut().toString(QKeySequence.NativeText)
+            b.setToolTip(f"{tip} ({sc})" if sc and sc not in tip else tip)
+
+        action.changed.connect(sync)
+        sync()
+        name = action.property("icon_name")
+        if name:
+            icons.bind(b, name, icons.HEADER)
+        else:
+            b.setIcon(action.icon())
         self._quick.addWidget(b)
         return b

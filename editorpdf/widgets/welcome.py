@@ -9,13 +9,14 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QListWi
                                QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 from .. import APP_NAME, __version__, icons
-from ..settings import settings
+from ..settings import resource_path, settings
 from ..theme import colors, theme
 
 
 class ActionTile(QPushButton):
-    def __init__(self, icon_name: str, title: str, subtitle: str):
+    def __init__(self, icon_name: str, title: str, subtitle: str, tone: int = 0):
         super().__init__()
+        self._tone = tone
         self.setObjectName("ActionTile")
         self.setCursor(Qt.PointingHandCursor)
         self.setMinimumSize(220, 62)
@@ -42,7 +43,9 @@ class ActionTile(QPushButton):
         theme().changed.connect(self._update_icon)
 
     def _update_icon(self):
-        self.ic.setPixmap(icons.icon(self._icon_name, colors().accent).pixmap(QSize(28, 28)))
+        c = colors()
+        col = (c.accent, c.brand2_fg, c.brand3_fg)[self._tone % 3]
+        self.ic.setPixmap(icons.icon(self._icon_name, col).pixmap(QSize(28, 28)))
 
 
 class WelcomeWidget(QWidget):
@@ -81,7 +84,12 @@ class WelcomeWidget(QWidget):
         tl.addWidget(sub)
         head.addLayout(tl, 1)
         left.addLayout(head)
-        left.addSpacing(18)
+        left.addSpacing(10)
+        bar = QFrame()
+        bar.setObjectName("WelcomeBar")
+        bar.setFixedWidth(120)
+        left.addWidget(bar)
+        left.addSpacing(14)
         grid = QGridLayout()
         grid.setSpacing(10)
         tiles = [
@@ -93,7 +101,7 @@ class WelcomeWidget(QWidget):
             ("text-recognition", "Reconocer texto (OCR)", "Hacer buscable un PDF escaneado", "ocr_file"),
         ]
         for i, (ic, t, s, key) in enumerate(tiles):
-            tile = ActionTile(ic, t, s)
+            tile = ActionTile(ic, t, s, tone=i)
             tile.clicked.connect(lambda _=False, k=key: self.openRequested.emit() if k == "open"
                                  else self.actionRequested.emit(k))
             grid.addWidget(tile, i // 2, i % 2)
@@ -120,6 +128,8 @@ class WelcomeWidget(QWidget):
         self.recent.setObjectName("RecentList")
         self.recent.setIconSize(QSize(22, 22))
         self.recent.setMinimumWidth(300)
+        self.recent.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.recent.setTextElideMode(Qt.ElideMiddle)
         self.recent.itemActivated.connect(self._open_item)
         self.recent.itemClicked.connect(self._open_item)
         self.recent.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -145,7 +155,11 @@ class WelcomeWidget(QWidget):
         self.refresh()
 
     def _update_logo(self):
-        self.logo.setPixmap(icons.icon("file-pdf-box", colors().danger).pixmap(QSize(56, 56)))
+        from PySide6.QtGui import QIcon
+        ico = QIcon(resource_path("icons", "app.png"))
+        if ico.isNull():
+            ico = icons.icon("file-pdf-box", colors().brand3_fg)
+        self.logo.setPixmap(ico.pixmap(QSize(60, 60)))
 
     def refresh(self):
         self.recent.clear()
@@ -160,7 +174,7 @@ class WelcomeWidget(QWidget):
                     when = _dt.datetime.fromtimestamp(os.path.getmtime(f)).strftime("%d/%m/%Y")
                 except OSError:
                     pass
-            it = QListWidgetItem(icons.icon("file-pdf-box", colors().danger if exists else colors().muted),
+            it = QListWidgetItem(icons.icon("file-pdf-box", colors().brand3_fg if exists else colors().muted),
                                  f"{name}\n{folder}" + (f"  ·  {when}" if when else ""))
             it.setData(Qt.UserRole, f)
             it.setToolTip(f if exists else f"{f}\n(no se encuentra el archivo)")

@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import (QColorDialog, QGridLayout, QPushButton, QToolButton, QVBoxLayout, QWidget,
+from PySide6.QtWidgets import (QColorDialog, QGridLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget,
                                QWidgetAction, QMenu)
 
-from ..toolstyle import SWATCHES
+from ..theme import colors
+from ..toolstyle import BRAND_SWATCHES, SWATCHES
 
 
 def swatch_icon(color: str, size: int = 18, none_label: bool = False) -> QIcon:
@@ -66,14 +67,16 @@ class ColorButton(QToolButton):
         grid = QGridLayout()
         grid.setSpacing(4)
         for i, c in enumerate(SWATCHES):
-            b = QPushButton()
-            b.setFixedSize(22, 22)
-            b.setStyleSheet(f"QPushButton {{ background: {c}; border: 1px solid rgba(0,0,0,0.25); border-radius: 11px;"
-                            f" padding: 0; min-height: 0; }} QPushButton:hover {{ border: 2px solid #2f6bed; }}")
-            b.setCursor(Qt.PointingHandCursor)
-            b.clicked.connect(lambda _=False, col=c: self._pick(col))
-            grid.addWidget(b, i // 6, i % 6)
+            grid.addWidget(self._swatch(c, c.upper()), i // 6, i % 6)
         lay.addLayout(grid)
+        brand_title = QLabel("Colores corporativos")
+        brand_title.setObjectName("PanelSubtitle")
+        lay.addWidget(brand_title)
+        brand = QGridLayout()
+        brand.setSpacing(4)
+        for i, (c, name) in enumerate(BRAND_SWATCHES):
+            brand.addWidget(self._swatch(c, f"{name} ({c.upper()})"), 0, i)
+        lay.addLayout(brand)
         if self.allow_none:
             nb = QPushButton("Sin color")
             nb.setProperty("flat", True)
@@ -88,12 +91,24 @@ class ColorButton(QToolButton):
         menu.addAction(act)
         self.setMenu(menu)
 
+    def _swatch(self, c: str, tip: str) -> QPushButton:
+        b = QPushButton()
+        b.setFixedSize(22, 22)
+        b.setToolTip(tip)
+        b.setStyleSheet(f"QPushButton {{ background: {c}; border: 1px solid rgba(0,0,0,0.25); border-radius: 11px;"
+                        f" padding: 0; min-height: 0; }} QPushButton:hover {{ border: 2px solid {colors().accent}; }}")
+        b.setCursor(Qt.PointingHandCursor)
+        b.clicked.connect(lambda _=False, col=c: self._pick(col))
+        return b
+
     def _pick(self, c: str):
         self.menu().hide()
         self.set_color(c, emit=True)
 
     def _more(self):
         self.menu().hide()
+        for i, (c, _name) in enumerate(BRAND_SWATCHES):
+            QColorDialog.setCustomColor(i, QColor(c))
         col = QColorDialog.getColor(QColor(self._color or "#ffffff"), self.window(), "Elegir color")
         if col.isValid():
             self.set_color(col.name(), emit=True)

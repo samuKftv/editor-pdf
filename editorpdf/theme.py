@@ -8,6 +8,12 @@ from PySide6.QtGui import QColor, QGuiApplication, QPalette
 from PySide6.QtWidgets import QApplication, QStyleFactory
 
 
+# Paleta corporativa (índigo, turquesa y magenta)
+BRAND_INDIGO = "#383089"
+BRAND_TEAL = "#59bdb3"
+BRAND_MAGENTA = "#c80e81"
+
+
 @dataclass(frozen=True)
 class Colors:
     name: str
@@ -28,6 +34,16 @@ class Colors:
     danger: str
     tooltip_bg: str
     tooltip_text: str
+    # colores corporativos
+    brand: str = BRAND_INDIGO
+    brand2: str = BRAND_TEAL
+    brand3: str = BRAND_MAGENTA
+    header_bg: str = BRAND_INDIGO      # banda superior (pestañas de la cinta)
+    header_text: str = "#ffffff"
+    header_muted: str = "#cfcbef"
+    header_hover: str = "rgba(255,255,255,0.14)"
+    brand2_fg: str = "#2e9488"         # turquesa legible sobre fondo claro (iconos, textos)
+    brand3_fg: str = BRAND_MAGENTA
 
 
 LIGHT = Colors(
@@ -38,12 +54,12 @@ LIGHT = Colors(
     border="#dcdfe4",
     text="#1f2328",
     muted="#6a717c",
-    accent="#2f6bed",
-    accent_hover="#255ad1",
+    accent=BRAND_INDIGO,
+    accent_hover="#2a2470",
     accent_text="#ffffff",
-    accent_soft="#e3ecfd",
-    hover="#eef1f5",
-    pressed="#e1e6ee",
+    accent_soft="#e9e7f6",
+    hover="#efeff5",
+    pressed="#e2e1ee",
     canvas="#e4e7ec",
     input="#ffffff",
     danger="#d93a3a",
@@ -59,10 +75,10 @@ DARK = Colors(
     border="#3a3d43",
     text="#e7e8eb",
     muted="#9aa0a9",
-    accent="#5b8def",
-    accent_hover="#7aa3f3",
-    accent_text="#ffffff",
-    accent_soft="#2f3a52",
+    accent="#8a82e6",
+    accent_hover="#a39cf0",
+    accent_text="#15132e",
+    accent_soft="#34325a",
     hover="#33363c",
     pressed="#3d4047",
     canvas="#141517",
@@ -70,6 +86,10 @@ DARK = Colors(
     danger="#ef5350",
     tooltip_bg="#f1f2f4",
     tooltip_text="#1f2328",
+    header_bg="#2b2570",
+    header_muted="#c4c0ea",
+    brand2_fg=BRAND_TEAL,
+    brand3_fg="#ec6fb9",
 )
 
 
@@ -130,24 +150,25 @@ QToolTip {{ background: {c.tooltip_bg}; color: {c.tooltip_text}; border: none;
            padding: 6px 8px; border-radius: 6px; }}
 
 /* ---------- Cinta de opciones ---------- */
-#RibbonHeader {{ background: {c.panel}; border-bottom: 1px solid {c.border}; }}
+#RibbonHeader {{ background: {c.header_bg}; border: none; }}
 #RibbonBody {{ background: {c.panel}; border-bottom: 1px solid {c.border}; }}
 #RibbonTabBar {{ background: transparent; }}
-#RibbonTabBar QPushButton {{ background: transparent; border: none; color: {c.muted};
-    padding: 8px 14px 7px 14px; font-weight: 600; border-bottom: 2px solid transparent; }}
-#RibbonTabBar QPushButton:hover {{ color: {c.text}; }}
-#RibbonTabBar QPushButton:checked {{ color: {c.accent}; border-bottom: 2px solid {c.accent}; }}
-#FileButton {{ background: {c.accent}; color: {c.accent_text}; border: none; border-radius: 6px;
-    padding: 5px 14px; font-weight: 600; margin: 4px 6px 4px 8px; }}
-#FileButton:hover {{ background: {c.accent_hover}; }}
+#RibbonTabBar QPushButton {{ background: transparent; border: none; color: {c.header_muted};
+    padding: 9px 14px 6px 14px; font-weight: 600; border-bottom: 3px solid transparent; }}
+#RibbonTabBar QPushButton:hover {{ color: {c.header_text}; background: {c.header_hover}; }}
+#RibbonTabBar QPushButton:checked {{ color: {c.header_text}; border-bottom: 3px solid {c.brand2}; }}
+#FileButton {{ background: {c.brand3}; color: #ffffff; border: none; border-radius: 6px;
+    padding: 5px 16px; font-weight: 700; margin: 5px 8px 5px 8px; }}
+#FileButton:hover {{ background: #a90b6d; }}
+#FileButton:pressed {{ background: #8e095b; }}
 #FileButton::menu-indicator {{ image: none; width: 0; }}
 #QuickButton {{ background: transparent; border: none; border-radius: 6px; padding: 4px; }}
-#QuickButton:hover {{ background: {c.hover}; }}
+#QuickButton:hover {{ background: {c.header_hover}; }}
 #QuickButton:disabled {{ background: transparent; }}
-#AppTitle {{ color: {c.muted}; padding: 0 12px; }}
+#AppTitle {{ color: {c.header_muted}; padding: 0 12px; }}
 #RibbonGroup {{ background: transparent; }}
 #RibbonGroupLabel {{ color: {c.muted}; font-size: 8pt; padding: 0 0 2px 0; }}
-#RibbonSeparator {{ background: {c.border}; max-width: 1px; min-width: 1px; margin: 6px 4px; }}
+#RibbonSeparator {{ background: {c.border}; border: none; max-width: 1px; min-width: 1px; margin: 8px 6px; }}
 QToolButton#RibbonButton {{ background: transparent; border: 1px solid transparent; border-radius: 6px;
     padding: 3px 4px; color: {c.text}; }}
 QToolButton#RibbonButton:hover {{ background: {c.hover}; }}
@@ -161,7 +182,8 @@ QToolButton#RibbonButton[popupMode="1"] {{ padding-right: 4px; }}
 #SideStrip {{ background: {c.panel}; border-right: 1px solid {c.border}; }}
 #SideStrip QToolButton {{ background: transparent; border: none; border-radius: 8px; padding: 6px; margin: 2px 4px; }}
 #SideStrip QToolButton:hover {{ background: {c.hover}; }}
-#SideStrip QToolButton:checked {{ background: {c.accent_soft}; }}
+#SideStrip QToolButton:checked {{ background: {c.accent_soft}; border-left: 3px solid {c.brand2};
+    border-top-left-radius: 0; border-bottom-left-radius: 0; }}
 #SidePanel, #PropsPanel {{ background: {c.panel}; }}
 #SidePanel {{ border-right: 1px solid {c.border}; }}
 #PropsPanel {{ border-left: 1px solid {c.border}; }}
@@ -219,10 +241,10 @@ QCheckBox, QRadioButton {{ spacing: 6px; color: {c.text}; }}
 QGroupBox {{ border: 1px solid {c.border}; border-radius: 8px; margin-top: 14px; padding: 10px 8px 8px 8px; }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 4px; color: {c.muted}; font-weight: 600; }}
 QSlider::groove:horizontal {{ height: 4px; background: {c.border}; border-radius: 2px; }}
-QSlider::handle:horizontal {{ background: {c.accent}; width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }}
-QSlider::sub-page:horizontal {{ background: {c.accent}; border-radius: 2px; }}
+QSlider::handle:horizontal {{ background: {c.brand2}; width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }}
+QSlider::sub-page:horizontal {{ background: {c.brand2}; border-radius: 2px; }}
 QProgressBar {{ background: {c.panel_alt}; border: 1px solid {c.border}; border-radius: 6px; text-align: center; height: 16px; }}
-QProgressBar::chunk {{ background: {c.accent}; border-radius: 5px; }}
+QProgressBar::chunk {{ background: {c.brand2}; border-radius: 5px; }}
 
 QListWidget, QTreeWidget, QListView, QTreeView, QTableWidget {{ background: {c.panel}; border: none; color: {c.text}; }}
 QListWidget::item, QTreeWidget::item {{ border-radius: 6px; padding: 3px; }}
@@ -256,17 +278,18 @@ QSplitter::handle {{ background: transparent; }}
 /* ---------- Pantalla de inicio ---------- */
 #Welcome {{ background: {c.bg}; }}
 #WelcomeCard {{ background: {c.panel}; border: 1px solid {c.border}; border-radius: 14px; }}
-#WelcomeTitle {{ font-size: 20pt; font-weight: 700; color: {c.text}; }}
+#WelcomeTitle {{ font-size: 20pt; font-weight: 700; color: {c.accent}; }}
+#WelcomeBar {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {c.brand}, stop:0.34 {c.brand}, stop:0.34 {c.brand2}, stop:0.67 {c.brand2}, stop:0.67 {c.brand3}, stop:1 {c.brand3}); min-height: 4px; max-height: 4px; border: none; border-radius: 2px; }}
 #WelcomeSubtitle {{ color: {c.muted}; font-size: 10pt; }}
 #ActionTile {{ background: {c.panel_alt}; border: 1px solid {c.border}; border-radius: 10px; text-align: left; padding: 10px 12px; }}
 #ActionTile:hover {{ border: 1px solid {c.accent}; background: {c.accent_soft}; }}
 #RecentList {{ background: transparent; }}
 #RecentList::item {{ padding: 7px 6px; }}
-#DropOverlay {{ background: rgba(47,107,237,0.12); border: 2px dashed {c.accent}; border-radius: 14px; }}
+#DropOverlay {{ background: rgba(89,189,179,0.14); border: 2px dashed {c.brand2}; border-radius: 14px; }}
 
 /* ---------- Barra de búsqueda / avisos ---------- */
 #FindBar {{ background: {c.panel}; border-bottom: 1px solid {c.border}; }}
-#InfoBar {{ background: {c.accent_soft}; border-bottom: 1px solid {c.border}; }}
+#InfoBar {{ background: {c.accent_soft}; border-bottom: 1px solid {c.border}; border-left: 4px solid {c.brand2}; }}
 #InfoBar QLabel {{ color: {c.text}; }}
 #ColorButton {{ border: 1px solid {c.border}; border-radius: 6px; padding: 2px; min-width: 28px; min-height: 22px; }}
 #Swatch {{ border-radius: 9px; border: 1px solid {c.border}; }}

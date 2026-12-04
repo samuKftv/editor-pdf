@@ -11,18 +11,28 @@ _bound: list[tuple[weakref.ref, str, str | None, str]] = []
 _connected = False
 
 
+HEADER = "@header"  # color especial: iconos sobre la banda corporativa de la cabecera
+
+
 def icon(name: str, color: str | None = None) -> QIcon:
     import qtawesome as qta
+    from PySide6.QtGui import QColor
 
     c = colors()
     full = name if "." in name else f"mdi6.{name}"
+    disabled = c.muted
+    if color == HEADER:
+        color = c.header_text
+        dis = QColor(c.header_text)
+        dis.setAlpha(95)
+        disabled = dis
     col = color or c.text
     try:
         return qta.icon(
             full,
             color=col,
             color_active=col,
-            color_disabled=c.muted,
+            color_disabled=disabled,
             color_on=color or c.accent,
             color_on_active=color or c.accent,
         )

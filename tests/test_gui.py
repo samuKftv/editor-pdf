@@ -52,3 +52,114 @@ def test_main_window_open_edit_undo_save(app, tmp_path):
     theme().apply("light")
     tab.model.set_modified(False)
     w.close()
+
+
+def _type(app, view, *items):
+    """Pulsa teclas como lo haría el usuario: el evento llega al widget con el foco (el visor)."""
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+    for it in items:
+        target = QApplication.focusWidget() or view
+        if isinstance(it, str):
+            for ch in it:
+                if ch == " ":
+                    QTest.keyClick(target, Qt.Key_Space)
+                elif ch.isascii():
+                    QTest.keyClick(target, ch)
+                else:
+                    app.sendEvent(target, QKeyEvent(QEvent.KeyPress, 0, Qt.NoModifier, ch))
+        else:
+            key, mods = it if isinstance(it, tuple) else (it, Qt.NoModifier)
+            QTest.keyClick(target, key, mods)
+        app.processEvents()
+
+
+def _click_pdf(app, view, page, x, y):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    loc = view.pdf_point_to_local(page, fitz.Point(x, y))
+    view.ensure_visible_rect(page, view.pdf_rect_to_local(page, fitz.Rect(x - 5, y - 5, x + 5, y + 5)), 40)
+    app.processEvents()
+    p = view.local_to_viewport(page, view.pdf_point_to_local(page, fitz.Point(x, y)))
+    QTest.mouseClick(view.viewport(), Qt.LeftButton, Qt.NoModifier, QPoint(int(p.x()), int(p.y())))
+    app.processEvents()
+    assert loc is not None
+
+
+def test_typing_in_inline_editors(app, tmp_path):
+    """Espacios, flechas, Inicio/Fin, retroceso, clic dentro y Ctrl+B en todos los editores incrustados."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from editorpdf.mainwindow import MainWindow
+    from editorpdf.ops import forms as F
+    d = fitz.open()
+    p = d.new_page()
+    p.insert_text((72, 100), "Hola mundo", fontsize=14, fontname="helv")
+    F.create_field(p, "text", fitz.Rect(72, 300, 300, 325))
+    path = str(tmp_path / "escribir.pdf")
+    d.save(path)
+    w = MainWindow()
+    w.resize(1200, 850)
+    w.show()
+    assert w.open_file(path)
+    app.processEvents()
+    tab = w.current_tab()
+    view = tab.view
+
+    # editar texto existente
+    w.set_tool("edittext")
+    _click_pdf(app, view, 0, 100, 96)
+    tool = view.tool
+    assert tool.editor is not None
+    _type(app, view, Qt.Key_End, " querido", Qt.Key_Left, Qt.Key_Left, Qt.Key_Backspace, "í",
+          Qt.Key_Home, "¡", Qt.Key_End, " !")
+    assert tool.editor.toPlainText() == "¡Hola mundo querído !"
+    assert view.current_page() == 0
+    # un clic dentro del editor mueve el cursor y no lo cierra
+    r = tool.proxy.sceneBoundingRect()
+    QTest.mouseClick(view.viewport(), Qt.LeftButton, Qt.NoModifier, view.mapFromScene(r.left() + 2, r.center().y()))
+    app.processEvents()
+    assert tool.editor is not None and tool.editor.textCursor().position() <= 1
+    # Ctrl+A y Ctrl+B dentro del editor
+    _type(app, view, (Qt.Key_A, Qt.ControlModifier), (Qt.Key_B, Qt.ControlModifier))
+    assert tool.editor.currentCharFormat().font().bold()
+    _type(app, view, (Qt.Key_Return, Qt.ControlModifier))
+    assert tool.editor is None
+    page_text = tab.model.doc.load_page(0).get_text(flags=0).replace("\n", " ")
+    assert "¡Hola mundo querído !" in page_text
+
+    # añadir texto
+    w.set_tool("addtext")
+    _click_pdf(app, view, 0, 100, 200)
+    ed = view.tool.editor
+    _type(app, view, "Uno dos", Qt.Key_Left, Qt.Key_Left, Qt.Key_Left, Qt.Key_Delete, "D")
+    assert ed.toPlainText() == "Uno Dos"
+    _type(app, view, (Qt.Key_Return, Qt.ControlModifier))
+    assert "Uno Dos" in tab.model.doc.load_page(0).get_text()
+
+    # cuadro de texto (comentario)
+    w.set_tool("freetext")
+    _click_pdf(app, view, 0, 350, 200)
+    ed = view.tool.editor
+    _type(app, view, "caja de texto")
+    assert ed.toPlainText() == "caja de texto"
+    _type(app, view, (Qt.Key_Return, Qt.ControlModifier))
+
+    # campo de formulario
+    w.set_tool("select")
+    _click_pdf(app, view, 0, 150, 312)
+    assert view.tool._field_proxy is not None
+    _type(app, view, "Ana García", Qt.Key_Return)
+    values = {f["name"]: f["value"] for f in F.list_fields(tab.model.doc)}
+    assert values["Texto1"] == "Ana García"
+
+    # sin editor abierto, la barra espaciadora sigue sirviendo para desplazar (mano temporal)
+    QTest.keyPress(view, Qt.Key_Space)
+    assert view._space_down
+    QTest.keyRelease(view, Qt.Key_Space)
+    assert not view._space_down
+    assert QPoint is not None
+    tab.model.set_modified(False)
+    w.close()

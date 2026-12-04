@@ -288,7 +288,7 @@ class PropertiesPanel(QWidget):
             fmt = editor.currentCharFormat()
             choice = resolver_factory().for_family(val, fmt.font().bold(), fmt.font().italic())
             editor.set_choice(choice)
-            editor.setFocus()
+            editor.focus_editor()
 
         fam.activated.connect(set_family)
         self.body_lay.addWidget(_Row("Fuente", fam, stacked=True))
@@ -298,7 +298,8 @@ class PropertiesPanel(QWidget):
         size.setSuffix(" pt")
         cur_size = editor.currentCharFormat().font().pointSizeF() / (72 / 96) if editor.currentCharFormat().font().pointSizeF() > 0 else 12
         size.setValue(cur_size)
-        size.editingFinished.connect(lambda: (editor.set_size(size.value()), editor.setFocus()))
+        size.valueChanged.connect(lambda v: editor.set_size(v))
+        size.editingFinished.connect(lambda: (editor.set_size(size.value()), editor.focus_editor()))
         self.body_lay.addWidget(_Row("Tamaño", size))
         row = QHBoxLayout()
         bold = QToolButton()
@@ -323,10 +324,10 @@ class PropertiesPanel(QWidget):
         holder = QWidget()
         holder.setLayout(row)
         self.body_lay.addWidget(holder)
-        bold.toggled.connect(lambda v: (editor.set_bold(v), editor.setFocus()))
-        italic.toggled.connect(lambda v: (editor.set_italic(v), editor.setFocus()))
-        under.toggled.connect(lambda v: (editor.set_underline(v), editor.setFocus()))
-        color.colorChanged.connect(lambda c: (editor.set_color(QColor(c)), editor.setFocus()))
+        bold.toggled.connect(lambda v: (editor.set_bold(v), editor.focus_editor()))
+        italic.toggled.connect(lambda v: (editor.set_italic(v), editor.focus_editor()))
+        under.toggled.connect(lambda v: (editor.set_underline(v), editor.focus_editor()))
+        color.colorChanged.connect(lambda c: (editor.set_color(QColor(c)), editor.focus_editor()))
 
         def sync():
             if self._editor is not editor:
@@ -353,9 +354,3 @@ class PropertiesPanel(QWidget):
         self.body_lay.addWidget(apply_btn)
         self.body_lay.addWidget(cancel_btn)
         self.body_lay.addStretch(1)
-        # atajos de formato dentro del editor
-        from PySide6.QtGui import QKeySequence, QShortcut
-        for seq, btn in (("Ctrl+B", bold), ("Ctrl+I", italic), ("Ctrl+U", under)):
-            sc = QShortcut(QKeySequence(seq), editor)
-            sc.setContext(Qt.WidgetShortcut)
-            sc.activated.connect(btn.toggle)

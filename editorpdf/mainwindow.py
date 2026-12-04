@@ -67,6 +67,7 @@ class MainWindow(QMainWindow):
         a = QAction(text, self)
         if icon:
             icons.bind(a, icon)
+            a.setProperty("icon_name", icon)
         if shortcut:
             if isinstance(shortcut, (list, tuple)):
                 a.setShortcuts([QKeySequence(s) for s in shortcut])
@@ -1047,7 +1048,7 @@ class MainWindow(QMainWindow):
     def custom_stamp(self):
         text, ok = QInputDialog.getText(self, "Sello personalizado", "Texto del sello:")
         if ok and text.strip():
-            self.place_stamp(text.strip().upper(), "#2f6bed")
+            self.place_stamp(text.strip().upper(), "#383089")
 
     def _fill_sign_menu(self):
         m = self.sign_menu

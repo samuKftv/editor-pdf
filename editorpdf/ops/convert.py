@@ -9,6 +9,8 @@ import tempfile
 
 import pymupdf as fitz
 
+_PLAIN = fitz.TEXTFLAGS_TEXT & ~fitz.TEXT_PRESERVE_LIGATURES  # «ﬁ» -> «fi»
+
 
 class ConvertError(Exception):
     pass
@@ -68,11 +70,11 @@ def pdf_to_text(doc: fitz.Document, pages: list[int], out_path: str, layout: boo
         page = doc.load_page(pno)
         if layout:
             try:
-                txt = page.get_text("text", sort=True)
+                txt = page.get_text("text", sort=True, flags=_PLAIN)
             except Exception:  # noqa: BLE001
-                txt = page.get_text("text")
+                txt = page.get_text("text", flags=_PLAIN)
         else:
-            txt = page.get_text("text")
+            txt = page.get_text("text", flags=_PLAIN)
         parts.append(txt)
     with open(out_path, "w", encoding="utf-8") as fh:
         fh.write("\n\f\n".join(parts))
@@ -123,7 +125,7 @@ def pdf_to_excel(doc: fitz.Document, pages: list[int], out_path: str, progress=N
         ws = wb.create_sheet(title="Texto")
         r = 1
         for pno in pages:
-            for line in doc.load_page(pno).get_text("text").splitlines():
+            for line in doc.load_page(pno).get_text("text", flags=_PLAIN).splitlines():
                 if line.strip():
                     ws.cell(row=r, column=1, value=line.strip())
                     r += 1

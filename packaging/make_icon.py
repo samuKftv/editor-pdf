@@ -21,8 +21,8 @@ def render(size: int) -> QImage:
     # fondo
     bg = QRectF(8 * s, 8 * s, 240 * s, 240 * s)
     g = QLinearGradient(bg.topLeft(), bg.bottomRight())
-    g.setColorAt(0, QColor("#ff5a4f"))
-    g.setColorAt(1, QColor("#c9252c"))
+    g.setColorAt(0, QColor("#4a41a8"))   # índigo corporativo (#383089) en degradado
+    g.setColorAt(1, QColor("#2a2470"))
     p.setPen(Qt.NoPen)
     p.setBrush(QBrush(g))
     p.drawRoundedRect(bg, 52 * s, 52 * s)
@@ -46,7 +46,7 @@ def render(size: int) -> QImage:
     fold.quadTo(x1 - f, y0 + f, x1 - f + 8 * s, y0 + f)
     fold.lineTo(x1, y0 + f)
     fold.closeSubpath()
-    p.setBrush(QColor("#f3c4c2"))
+    p.setBrush(QColor("#d8d5ef"))
     p.drawPath(fold)
     # texto PDF
     if size >= 32:
@@ -54,16 +54,16 @@ def render(size: int) -> QImage:
         font.setBold(True)
         font.setPixelSize(int(50 * s))
         p.setFont(font)
-        p.setPen(QColor("#d32f2f"))
+        p.setPen(QColor("#383089"))
         p.drawText(QRectF(x0, 78 * s, x1 - x0, 60 * s), Qt.AlignCenter, "PDF")
     else:
-        p.setBrush(QColor("#d32f2f"))
+        p.setBrush(QColor("#383089"))
         p.setPen(Qt.NoPen)
         for i, w in enumerate((0.75, 0.55, 0.65)):
             p.drawRoundedRect(QRectF(x0 + 18 * s, (100 + i * 34) * s, (x1 - x0 - 36 * s) * w, 16 * s), 6 * s, 6 * s)
     if size >= 48:
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#e7e9ee"))
+        p.setBrush(QColor("#59bdb3"))         # turquesa corporativo
         for i, w in enumerate((0.78, 0.62, 0.4)):
             p.drawRoundedRect(QRectF(x0 + 20 * s, (150 + i * 20) * s, (x1 - x0 - 40 * s) * w, 9 * s), 4 * s, 4 * s)
     # lápiz
@@ -72,7 +72,7 @@ def render(size: int) -> QImage:
         p.translate(QPointF(150 * s, 196 * s))
         p.rotate(-45)
         p.setPen(QPen(QColor("#ffffff"), max(1.0, 6 * s)))
-        p.setBrush(QColor("#2f6bed"))
+        p.setBrush(QColor("#c80e81"))         # magenta corporativo
         body = QRectF(-10 * s, -56 * s, 20 * s, 64 * s)
         p.drawRoundedRect(body, 4 * s, 4 * s)
         tip = QPainterPath()

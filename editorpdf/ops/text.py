@@ -8,7 +8,9 @@ import pymupdf as fitz
 
 from .fonts import FontChoice, FontResolver, generic_for
 
-TEXT_FLAGS = (fitz.TEXT_PRESERVE_WHITESPACE | fitz.TEXT_PRESERVE_LIGATURES | fitz.TEXT_MEDIABOX_CLIP)
+# sin TEXT_PRESERVE_LIGATURES: «ﬁ», «ﬂ»… se extraen como «fi», «fl» (al copiar, editar y buscar)
+TEXT_FLAGS = fitz.TEXT_PRESERVE_WHITESPACE | fitz.TEXT_MEDIABOX_CLIP
+PLAIN_FLAGS = fitz.TEXTFLAGS_TEXT & ~fitz.TEXT_PRESERVE_LIGATURES
 
 
 # =========================================================================== selección
@@ -423,17 +425,18 @@ def apply_block_edit(page: fitz.Page, block: EditBlock, paragraphs: list[list[Ru
             return None
         html, css, archive = build_html(paragraphs, block.align, block.line_height, resolver)
         rect = fitz.Rect(block.rect)
-        needed = measure_paragraphs(paragraphs)
+        # margen generoso: la medida aproximada no debe partir una línea que el usuario escribió en una sola
+        needed = measure_paragraphs(paragraphs) * 1.08 + 8
         max_x1 = page.rect.width - 4
         if block.single_line or needed > rect.width:
             if block.align == "center":
-                extra = max(0.0, needed + 4 - rect.width) / 2
+                extra = max(0.0, needed - rect.width) / 2
                 rect.x0 = max(2, rect.x0 - extra)
                 rect.x1 = min(max_x1, rect.x1 + extra)
             elif block.align == "right":
-                rect.x0 = max(2, rect.x1 - needed - 4)
+                rect.x0 = max(2, min(rect.x0, rect.x1 - needed))
             elif block.single_line:
-                rect.x1 = min(max_x1, max(rect.x1, rect.x0 + needed * 1.02 + 4))
+                rect.x1 = min(max_x1, max(rect.x1, rect.x0 + needed))
         else:
             rect.x1 = min(max_x1, rect.x1 + 1.5)
         return place_html(page, rect, html, css, archive, baseline=block.baseline,
@@ -452,9 +455,9 @@ def insert_text(page: fitz.Page, rect: fitz.Rect, paragraphs: list[list[Run]], a
             return None
         html, css, archive = build_html(paragraphs, align, line_height, resolver)
         r = fitz.Rect(rect)
-        needed = measure_paragraphs(paragraphs)
-        if r.width < needed + 4:
-            r.x1 = min(page.rect.width - 2, r.x0 + needed * 1.02 + 4)
+        needed = measure_paragraphs(paragraphs) * 1.08 + 8
+        if r.width < needed:
+            r.x1 = min(page.rect.width - 2, r.x0 + needed)
         return place_html(page, r, html, css, archive, baseline=baseline, origin_x=r.x0, align=align)
 
     return _with_unrotated(page, work)
