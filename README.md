@@ -41,7 +41,7 @@ Requisitos: Windows 10 u 11 de 64 bits. No necesita conexión a internet ni cuen
 
 **Editar contenido**
 - Editar el texto existente del PDF conservando fuente, tamaño, color y posición (negrita, cursiva, subrayado…), con un editor completo: espacios, flechas, Inicio/Fin, selección con ratón o Mayús, copiar/pegar y deshacer. El tamaño de la letra se mantiene siempre aunque escribas mucho más texto: el párrafo crece hacia abajo.
-- Mover párrafos con total libertad: arrástralos directamente con la herramienta «Editar texto» o, mientras escribes, con el asa «Mover»; cambia el ancho del párrafo con el borde derecho.
+- Mover párrafos con total libertad: arrástralos directamente con la herramienta «Editar texto» o, mientras escribes, con el asa «Mover»; cambia el ancho del párrafo con el borde derecho. Unas líneas guía rosas aparecen al acercarlo a otro párrafo (bordes izquierdo y derecho, centro, arriba y abajo) o al centro de la página y lo dejan perfectamente alineado; con Mayús se mueve en línea recta (solo horizontal o solo vertical) y con Alt se mueve libremente, sin guías.
 - Añadir texto nuevo, tapar zonas (típex), insertar, mover, redimensionar, sustituir y eliminar imágenes.
 - Marca de agua (texto o imagen) y numeración de páginas.
 

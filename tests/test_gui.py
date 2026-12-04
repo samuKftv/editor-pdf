@@ -165,18 +165,21 @@ def test_typing_in_inline_editors(app, tmp_path):
     w.close()
 
 
-def _drag(app, view, a, b, steps=6):
+def _drag(app, view, a, b, steps=6, mods=None, check=None):
     """Arrastra con el botón izquierdo entre dos puntos del visor (coordenadas del viewport)."""
     from PySide6.QtCore import QEvent, QPointF, Qt
     from PySide6.QtGui import QMouseEvent
     from PySide6.QtTest import QTest
+    mods = Qt.NoModifier if mods is None else mods
     a, b = QPointF(a), QPointF(b)
-    QTest.mousePress(view.viewport(), Qt.LeftButton, Qt.NoModifier, a.toPoint())
+    QTest.mousePress(view.viewport(), Qt.LeftButton, mods, a.toPoint())
     for i in range(1, steps + 1):
         pt = QPointF(a.x() + (b.x() - a.x()) * i / steps, a.y() + (b.y() - a.y()) * i / steps)
         app.sendEvent(view.viewport(), QMouseEvent(QEvent.MouseMove, pt, QPointF(view.viewport().mapToGlobal(pt.toPoint())),
-                                                   Qt.NoButton, Qt.LeftButton, Qt.NoModifier))
-    QTest.mouseRelease(view.viewport(), Qt.LeftButton, Qt.NoModifier, b.toPoint())
+                                                   Qt.NoButton, Qt.LeftButton, mods))
+    if check is not None:
+        check()
+    QTest.mouseRelease(view.viewport(), Qt.LeftButton, mods, b.toPoint())
     app.processEvents()
 
 
@@ -244,5 +247,52 @@ def test_edit_paragraph_keeps_size_and_moves(app, tmp_path):
     title = [b for b in blocks() if b.y0 < 300 and b.height > 20]
     assert title and title[0].y0 > 110
     assert sizes() == [11.0, 24.0]
+    tab.model.set_modified(False)
+    w.close()
+
+
+def test_move_paragraph_snaps_to_guides(app, tmp_path):
+    """Al mover un párrafo, las guías lo alinean con el de encima; con Mayús se mueve en línea recta."""
+    from PySide6.QtCore import QPointF, Qt
+    from editorpdf.mainwindow import MainWindow
+    d = fitz.open()
+    p = d.new_page()
+    p.insert_text((72, 100), "Primer parrafo alineado a la izquierda", fontsize=12, fontname="helv")
+    p.insert_text((150, 300), "Segundo parrafo algo desplazado", fontsize=12, fontname="helv")
+    path = str(tmp_path / "guias.pdf")
+    d.save(path)
+    w = MainWindow()
+    w.resize(1200, 900)
+    w.show()
+    assert w.open_file(path)
+    app.processEvents()
+    tab = w.current_tab()
+    view = tab.view
+    w.set_tool("edittext")
+
+    def blocks():
+        pg = tab.model.doc.load_page(0)
+        return sorted((fitz.Rect(b[:4]) for b in pg.get_text("blocks")), key=lambda r: r.y0)
+
+    first, second = blocks()
+    # arrastrar el segundo hacia la izquierda, soltando a unos 3 puntos del borde del primero
+    a = view.local_to_viewport(0, view.pdf_point_to_local(0, fitz.Point(second.x0 + 10, second.y0 + 5)))
+    dx = (first.x0 + 3 - second.x0) * view.zoom
+    seen = {}
+
+    def guides_visible():
+        seen["n"] = sum(1 for ln in view.tool._drag["guides"].lines if ln.isVisible())
+
+    _drag(app, view, a, a + QPointF(dx, -40 * view.zoom), check=guides_visible)
+    assert seen["n"] >= 1
+    assert view.tool._drag is None
+    moved = blocks()[1]
+    assert abs(moved.x0 - first.x0) < 0.6
+    # con Mayús: un arrastre casi vertical no cambia la posición horizontal
+    a = view.local_to_viewport(0, view.pdf_point_to_local(0, fitz.Point(moved.x0 + 10, moved.y0 + 5)))
+    _drag(app, view, a, a + QPointF(13 * view.zoom, 150 * view.zoom), mods=Qt.ShiftModifier)
+    final = blocks()[1]
+    assert abs(final.x0 - moved.x0) < 0.6
+    assert final.y0 > moved.y0 + 100
     tab.model.set_modified(False)
     w.close()
