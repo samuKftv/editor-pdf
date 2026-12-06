@@ -29,7 +29,9 @@ Requisitos: Windows 10 u 11 de 64 bits. No necesita conexión a internet ni cuen
 3. La primera vez macOS avisa de que no puede verificar el desarrollador (la aplicación no está firmada con un certificado de Apple). Ábrela una vez, cierra el aviso y ve a **Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente**. Solo hay que hacerlo una vez.
    - Si dice que la aplicación «está dañada», ejecuta en Terminal: `xattr -dr com.apple.quarantine "/Applications/Editor PDF.app"`
 
-Requisitos: Mac con chip Apple (M1 o posterior) y macOS 14 Sonoma o posterior. Los atajos son los mismos cambiando Ctrl por ⌘ y Alt por ⌥; se puede pellizcar el trackpad para hacer zoom. Para convertir Word, Excel o PowerPoint a PDF hace falta [LibreOffice](https://www.libreoffice.org) (gratuito).
+Requisitos: Mac con chip Apple (M1 o posterior) y macOS 14 Sonoma o posterior.
+
+En Mac la aplicación sigue las costumbres del sistema: barra de menús arriba (Archivo, Edición, Visualización, Herramientas, Páginas, Firmar, Ventana y Ayuda), **Ajustes** en el menú de la aplicación (⌘,), menú del Dock con los documentos recientes, nombre del documento en la barra de título (⌘+clic en él muestra la carpeta) con el punto de «sin guardar», **Archivo → Mostrar en Finder**, pantalla completa con ⌃⌘F, minimizar con ⌘M y zoom pellizcando el trackpad. Los atajos son los mismos cambiando Ctrl por ⌘ y Alt por ⌥, salvo **Reemplazar (⌥⌘F)** y **Buscar siguiente/anterior (⌘G / ⇧⌘G)**. Para convertir Word, Excel o PowerPoint a PDF hace falta [LibreOffice](https://www.libreoffice.org) (gratuito).
 
 ## Funciones
 

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QH
                                QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from . import APP_NAME, icons
-from .platform import IS_MAC, kb
+from .platform import IS_MAC, SYSTEM_NAME, kb
 from .dialogs import basic as D
 from .dialogs import signatures as SD
 from .doctab import DocumentTab
@@ -59,6 +59,8 @@ class MainWindow(QMainWindow):
         self._build_actions()
         self._build_ui()
         self._build_tasks()
+        if IS_MAC:
+            self._build_mac_menubar()
         self._build_statusbar()
         self._restore_state()
         theme().changed.connect(self._on_theme)
@@ -239,8 +241,91 @@ class MainWindow(QMainWindow):
         act("grid", "Cuadrícula", "grid", lambda: self.set_grid(self.a["grid"].isChecked()), checkable=True,
             doc=False, tip="Mostrar una cuadrícula de 5 mm; al mover párrafos se ajustan a ella")
         for key, text, ic in (("light", "Claro", "white-balance-sunny"), ("dark", "Oscuro", "weather-night"),
-                              ("system", "Según Windows", "monitor")):
+                              ("system", f"Según {SYSTEM_NAME}", "monitor")):
             act(f"theme_{key}", text, ic, lambda k=key: self.set_theme(k), doc=False)
+        if IS_MAC:
+            self._mac_actions()
+
+    def _mac_actions(self):
+        """Atajos y papeles de las acciones según las convenciones de macOS."""
+        a = self.a
+        for act_ in a.values():
+            act_.setMenuRole(QAction.NoRole)
+        a["about"].setMenuRole(QAction.AboutRole)
+        a["settings"].setMenuRole(QAction.PreferencesRole)
+        a["settings"].setShortcut(QKeySequence("Ctrl+,"))
+        a["quit"].setMenuRole(QAction.QuitRole)
+        a["replace"].setShortcut(QKeySequence("Ctrl+Alt+F"))     # ⌘H es «Ocultar» en Mac
+        a["find_next"].setShortcuts([QKeySequence("Ctrl+G"), QKeySequence("F3")])
+        a["find_prev"].setShortcuts([QKeySequence("Ctrl+Shift+G"), QKeySequence("Shift+F3")])
+        self.act("minimize", "Minimizar", None, self.showMinimized, "Ctrl+M", doc=False)
+        self.act("zoom_window", "Zoom", None, lambda: self.showNormal() if self.isMaximized() else self.showMaximized(),
+                 doc=False)
+        self.act("open_location", "Mostrar en Finder", None, self.reveal_in_finder,
+                 tip="Mostrar el archivo en una ventana del Finder")
+
+    def reveal_in_finder(self):
+        tab = self.current_tab()
+        if tab is not None and tab.model.path and os.path.exists(tab.model.path):
+            import subprocess
+            subprocess.Popen(["open", "-R", tab.model.path])
+
+    def _build_mac_menubar(self):
+        """Barra de menús de la parte superior de la pantalla (macOS)."""
+        a = self.a
+        mb = self.menuBar()
+
+        def menu(title, items, parent=None):
+            m = (parent or mb).addMenu(title)
+            for it in items:
+                if it is None:
+                    m.addSeparator()
+                elif isinstance(it, tuple):
+                    menu(it[0], it[1], m)
+                elif isinstance(it, QMenu):
+                    m.addMenu(it)
+                else:
+                    m.addAction(a[it])
+            return m
+
+        recent = QMenu("Abrir reciente", self)
+        recent.aboutToShow.connect(lambda m=recent: self._fill_recent(m))
+        menu("Archivo", ["new", "open", recent, None, "close", "save", "save_as", None,
+                         ("Exportar como", ["to_word", "to_excel", "to_images", "to_text"]),
+                         ("Crear PDF", ["from_images", "from_office", "merge"]),
+                         "compare", None, "open_location", "props", None, "print", "settings", "about", "quit"])
+        menu("Edición", ["undo", "redo", None, "copy", "delete_sel", None, "find", "find_next", "find_prev",
+                         "replace", None, "spell"])
+        menu("Visualización", ["zoom_in", "zoom_out", "actual_size", "fit_width", "fit_page", None,
+                               "side_toggle", "side_thumbs", "side_outline", "side_comments", "side_search",
+                               "props_panel", None, "rulers", "grid", None,
+                               ("Tema", ["theme_light", "theme_dark", "theme_system"]), None, "fullscreen"])
+        menu("Herramientas", ["tool_select", "tool_hand", None,
+                              ("Comentar", ["tool_highlight", "tool_underline", "tool_strike", "tool_squiggly",
+                                            None, "tool_note", "tool_freetext", "stamp", None, "flatten_annots"]),
+                              ("Dibujar", ["tool_ink", "tool_rect", "tool_ellipse", "tool_line", "tool_arrow"]),
+                              None, "tool_edittext", "tool_addtext", "tool_editimage", "tool_whiteout",
+                              "add_image", "watermark", "page_numbers", None,
+                              ("Formularios", ["tool_field_text", "tool_field_checkbox", "tool_field_radio",
+                                               "tool_field_combo", "tool_field_list", "tool_field_signature",
+                                               None, "reset_form", "flatten_form"]),
+                              None, "ocr", "ocr_region"])
+        menu("Páginas", ["insert_blank", "insert_file", None, "rotate_left", "rotate_right", None, "duplicate",
+                         "delete_pages", "extract", "split", None, "crop_draw", "crop_margins"])
+        menu("Firmar", ["sign_hand", "my_signatures", None, "logo_stamp", "insert_date", None, "sign_digital",
+                        "verify_sigs", "create_cert"])
+        menu("Ventana", ["minimize", "zoom_window", None, "fullscreen"])
+        menu("Ayuda", ["tour", "help_keys"])
+
+        # menú del icono del Dock
+        dock = QMenu(self)
+        dock.addAction(a["new"])
+        dock.addAction(a["open"])
+        dock_recent = dock.addMenu("Abrir reciente")
+        dock_recent.aboutToShow.connect(lambda m=dock_recent: self._fill_recent(m))
+        if hasattr(dock, "setAsDockMenu"):
+            dock.setAsDockMenu()
+        self._dock_menu = dock
 
     def _build_ui(self):
         central = QWidget()
@@ -403,7 +488,7 @@ class MainWindow(QMainWindow):
 
         # menús auxiliares
         self.recent_menu = QMenu(self)
-        self.recent_menu.aboutToShow.connect(self._fill_recent)
+        self.recent_menu.aboutToShow.connect(lambda: self._fill_recent())
         self.stamp_menu = QMenu(self)
         self._fill_stamp_menu()
         self.logo_menu = QMenu(self)
@@ -622,6 +707,9 @@ class MainWindow(QMainWindow):
         self.nav_widget.setVisible(has)
         if not has:
             self.setWindowTitle(APP_NAME)
+            if IS_MAC:
+                self.setWindowFilePath("")
+                self.setWindowModified(False)
             self.header.title_label.setText("")
             self.welcome.refresh()
             return
@@ -632,7 +720,12 @@ class MainWindow(QMainWindow):
         self.a["redo"].setToolTip(f"Rehacer: {m.redo_label()}" if m.can_redo() else "Rehacer")
         self.a["save"].setEnabled(True)
         title = tab.title_text()
-        self.setWindowTitle(f"{title} — {APP_NAME}")
+        if IS_MAC:
+            self.setWindowTitle(f"{m.title}[*]")
+            self.setWindowFilePath(m.path or "")
+            self.setWindowModified(m.modified)
+        else:
+            self.setWindowTitle(f"{title} — {APP_NAME}")
         self.header.title_label.setText(m.path or m.title)
         idx = self.tabs.indexOf(tab)
         self.tabs.setTabText(idx, title)
@@ -808,18 +901,19 @@ class MainWindow(QMainWindow):
                                                     "wrench-outline")
         return True
 
-    def _fill_recent(self):
-        self.recent_menu.clear()
+    def _fill_recent(self, menu: QMenu | None = None):
+        menu = menu if isinstance(menu, QMenu) else self.recent_menu
+        menu.clear()
         files = settings().recent_files()
         if not files:
-            a = self.recent_menu.addAction("(vacío)")
+            a = menu.addAction("(vacío)")
             a.setEnabled(False)
             return
         for f in files:
-            self.recent_menu.addAction(icons.icon("file-pdf-box"), os.path.basename(f),
-                                       lambda p=f: self.open_file(p)).setToolTip(f)
-        self.recent_menu.addSeparator()
-        self.recent_menu.addAction("Borrar lista", lambda: (settings().clear_recent(), self.welcome.refresh()))
+            menu.addAction(icons.icon("file-pdf-box"), os.path.basename(f),
+                           lambda p=f: self.open_file(p)).setToolTip(f)
+        menu.addSeparator()
+        menu.addAction("Borrar lista", lambda: (settings().clear_recent(), self.welcome.refresh()))
 
     def save(self, tab: DocumentTab | None = None) -> bool:
         tab = tab or self.current_tab()
@@ -1886,8 +1980,8 @@ class MainWindow(QMainWindow):
 
     def show_shortcuts(self):
         rows = [("Abrir / Guardar / Guardar como", "Ctrl+O / Ctrl+S / Ctrl+Mayús+S"),
-                ("Deshacer / Rehacer", "Ctrl+Z / Ctrl+Mayús+Z" if IS_MAC else "Ctrl+Z / Ctrl+Y"), ("Buscar", "Ctrl+F (siguiente: F3)"),
-                ("Buscar y reemplazar", "Ctrl+H"),
+                ("Deshacer / Rehacer", "Ctrl+Z / Ctrl+Mayús+Z" if IS_MAC else "Ctrl+Z / Ctrl+Y"), ("Buscar", "Ctrl+F (siguiente: Ctrl+G)" if IS_MAC else "Ctrl+F (siguiente: F3)"),
+                ("Buscar y reemplazar", "Ctrl+Alt+F" if IS_MAC else "Ctrl+H"),
                 ("Acercar / Alejar / Ajustar al ancho", "Ctrl++ / Ctrl+- / Ctrl+0"),
                 ("Seleccionar / Mano", "Ctrl+1 / Ctrl+2"), ("Imprimir", "Ctrl+P"), ("Cerrar documento", "Ctrl+W"),
                 ("Al editar texto: aplicar / cancelar", "Ctrl+Intro / Esc"),
@@ -1897,6 +1991,9 @@ class MainWindow(QMainWindow):
                 ("Párrafos seleccionados: mover / borrar", "Flechas (con Mayús: 10 pt) / Supr"),
                 ("Al arrastrar un párrafo: en línea recta / sin guías", "Mayús / Alt"),
                 ("Pantalla completa", "⌃⌘F" if IS_MAC else "F11")]
+        if IS_MAC:
+            rows += [("Ajustes / Minimizar / Ocultar", "Ctrl+, / Ctrl+M / Ctrl+H"),
+                     ("Menú contextual", "Clic con dos dedos (o Control+clic)")]
         html = "<table cellspacing='0' cellpadding='5'>" + "".join(
             f"<tr><td>{a}</td><td><b>{kb(b)}</b></td></tr>" for a, b in rows) + "</table>"
         QMessageBox.information(self, "Atajos de teclado", html)

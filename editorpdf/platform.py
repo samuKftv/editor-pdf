@@ -6,6 +6,7 @@ import sys
 
 IS_WIN = sys.platform.startswith("win")
 IS_MAC = sys.platform == "darwin"
+SYSTEM_NAME = "Windows" if IS_WIN else "macOS" if IS_MAC else "el sistema"
 
 _KEYS = ((re.compile(r"\bCtrl\b"), "⌘"), (re.compile(r"\bAlt\b"), "⌥"), (re.compile(r"\bSupr\b"), "⌫"),
          (re.compile(r"\bIntro\b"), "↩"))

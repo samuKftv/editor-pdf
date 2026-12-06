@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
                                QPushButton, QRadioButton, QSlider, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
+from ..platform import SYSTEM_NAME
 from .. import APP_NAME, __version__, icons
 from ..document import IMAGE_EXTS
 from ..ops import ocr as O
@@ -680,7 +681,7 @@ class SettingsDialog(BaseDialog):
         s = settings()
         form = QFormLayout()
         self.theme = QComboBox()
-        for val, text in (("system", "Según Windows"), ("light", "Claro"), ("dark", "Oscuro")):
+        for val, text in (("system", f"Según {SYSTEM_NAME}"), ("light", "Claro"), ("dark", "Oscuro")):
             self.theme.addItem(text, val)
         self.theme.setCurrentIndex(max(0, self.theme.findData(s.theme)))
         self.author = QLineEdit(s.author)

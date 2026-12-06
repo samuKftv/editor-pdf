@@ -35,4 +35,6 @@ Requisitos
 Atajos de teclado
 -----------------
 Los mismos que en Windows, cambiando Ctrl por ⌘ (Cmd). Por ejemplo:
-⌘S guardar, ⌘Z deshacer, ⌘F buscar.
+⌘S guardar, ⌘Z deshacer, ⇧⌘Z rehacer, ⌘F buscar, ⌘G buscar siguiente,
+⌥⌘F reemplazar, ⌘, ajustes, ⌃⌘F pantalla completa.
+Todas las funciones están también en la barra de menús de arriba.
