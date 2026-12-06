@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QH
                                QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from . import APP_NAME, icons
+from .platform import IS_MAC, kb
 from .dialogs import basic as D
 from .dialogs import signatures as SD
 from .doctab import DocumentTab
@@ -82,8 +83,8 @@ class MainWindow(QMainWindow):
             else:
                 a.setShortcut(QKeySequence(shortcut))
         a.setCheckable(checkable)
-        a.setToolTip(tip or text.replace("…", ""))
-        a.setStatusTip(tip or "")
+        a.setToolTip(kb(tip or text.replace("…", "")))
+        a.setStatusTip(kb(tip or ""))
         if slot is not None:
             a.triggered.connect(lambda checked=False, f=slot: f())
         self.addAction(a)
@@ -155,7 +156,8 @@ class MainWindow(QMainWindow):
             tip="Buscar y reemplazar texto en todo el PDF conservando la fuente y el tamaño")
         act("find_next", "Buscar siguiente", None, lambda: self.search_panel.next(), "F3")
         act("find_prev", "Buscar anterior", None, lambda: self.search_panel.prev(), "Shift+F3")
-        act("fullscreen", "Pantalla completa", "fullscreen", self.toggle_fullscreen, "F11", doc=False)
+        act("fullscreen", "Pantalla completa", "fullscreen", self.toggle_fullscreen,
+            ["F11", "Ctrl+Meta+F"] if IS_MAC else "F11", doc=False)
         act("copy", "Copiar", "content-copy", self.copy_selection, None)
         act("delete_sel", "Eliminar selección", "delete-outline", self.delete_selection, None)
         # comentar
@@ -549,7 +551,7 @@ class MainWindow(QMainWindow):
             b = QToolButton()
             icons.bind(b, icon_name)
             b.setIconSize(QSize(20, 20))
-            b.setToolTip(tip)
+            b.setToolTip(kb(tip))
             b.setAutoRaise(True)
             b.clicked.connect(slot)
             nl.addWidget(b)
@@ -606,6 +608,7 @@ class MainWindow(QMainWindow):
             getattr(v, name)(*args)
 
     def show_status(self, msg: str, timeout: int = 0):
+        msg = kb(msg)
         self.status_label.setText(msg)
         if timeout:
             QTimer.singleShot(timeout, lambda m=msg: self.status_label.text() == m and self.status_label.setText(""))
@@ -700,7 +703,7 @@ class MainWindow(QMainWindow):
         close.setFocusPolicy(Qt.NoFocus)
         close.setIconSize(QSize(12, 12))
         close.setFixedSize(18, 18)
-        close.setToolTip("Cerrar (Ctrl+W)")
+        close.setToolTip(kb("Cerrar (Ctrl+W)"))
         icons.bind(close, "close")
         close.clicked.connect(lambda _=False, t=tab: self.close_tab(self.tabs.indexOf(t)))
         self.tabs.tabBar().setTabButton(idx, self.tabs.tabBar().ButtonPosition.RightSide, close)
@@ -1734,7 +1737,8 @@ class MainWindow(QMainWindow):
         from .ops.convert import office_available
         if office_available() is None:
             QMessageBox.information(self, "Office a PDF", "Para convertir documentos de Office necesitas tener "
-                                                          "instalado Microsoft Office o LibreOffice.")
+                                    + ("instalado LibreOffice (gratuito, libreoffice.org)." if IS_MAC else
+                                       "instalado Microsoft Office o LibreOffice."))
             return
         f, _ = QFileDialog.getOpenFileName(self, "Documento de Office", settings().last_dir,
                                            "Documentos (*.doc *.docx *.rtf *.odt *.txt *.xls *.xlsx *.ods *.csv "
@@ -1882,7 +1886,7 @@ class MainWindow(QMainWindow):
 
     def show_shortcuts(self):
         rows = [("Abrir / Guardar / Guardar como", "Ctrl+O / Ctrl+S / Ctrl+Mayús+S"),
-                ("Deshacer / Rehacer", "Ctrl+Z / Ctrl+Y"), ("Buscar", "Ctrl+F (siguiente: F3)"),
+                ("Deshacer / Rehacer", "Ctrl+Z / Ctrl+Mayús+Z" if IS_MAC else "Ctrl+Z / Ctrl+Y"), ("Buscar", "Ctrl+F (siguiente: F3)"),
                 ("Buscar y reemplazar", "Ctrl+H"),
                 ("Acercar / Alejar / Ajustar al ancho", "Ctrl++ / Ctrl+- / Ctrl+0"),
                 ("Seleccionar / Mano", "Ctrl+1 / Ctrl+2"), ("Imprimir", "Ctrl+P"), ("Cerrar documento", "Ctrl+W"),
@@ -1892,9 +1896,9 @@ class MainWindow(QMainWindow):
                 ("Editar texto: seleccionar varios párrafos", "Ctrl+clic o arrastrar en vacío (todos: Ctrl+A)"),
                 ("Párrafos seleccionados: mover / borrar", "Flechas (con Mayús: 10 pt) / Supr"),
                 ("Al arrastrar un párrafo: en línea recta / sin guías", "Mayús / Alt"),
-                ("Pantalla completa", "F11")]
+                ("Pantalla completa", "⌃⌘F" if IS_MAC else "F11")]
         html = "<table cellspacing='0' cellpadding='5'>" + "".join(
-            f"<tr><td>{a}</td><td><b>{b}</b></td></tr>" for a, b in rows) + "</table>"
+            f"<tr><td>{a}</td><td><b>{kb(b)}</b></td></tr>" for a, b in rows) + "</table>"
         QMessageBox.information(self, "Atajos de teclado", html)
 
     def show_properties_panel(self, visible):
@@ -1935,7 +1939,8 @@ class MainWindow(QMainWindow):
             (self.task_area.hint_bar, "La línea de ayuda",
              "Te explica en todo momento qué hacer con la herramienta que has elegido."),
             (self.header, "Siempre a mano",
-             "Guardar, Deshacer y Rehacer están siempre arriba (Ctrl+S, Ctrl+Z y Ctrl+Y)."),
+             "Guardar, Deshacer y Rehacer están siempre arriba (Ctrl+S, Ctrl+Z y "
+             + ("Ctrl+Mayús+Z)." if IS_MAC else "Ctrl+Y).")),
             (self.stack, "¡A trabajar!",
              "Abre un PDF (o arrástralo a la ventana) o elige una de las tareas habituales. Puedes repetir esta "
              "visita cuando quieras en Inicio → Más → Recorrido guiado."),
@@ -2029,7 +2034,7 @@ class MainWindow(QMainWindow):
             r = QMessageBox.question(self, "Reemplazar todo",
                                      f"¿Reemplazar las {n_hits} apariciones de «{needle}» por «{repl}» en todo el "
                                      "documento?\n\nSe conservan la fuente, el tamaño y el color. Puedes deshacerlo "
-                                     "con Ctrl+Z.")
+                                     + kb("con Ctrl+Z."))
             if r != QMessageBox.Yes:
                 return
             only, keep = None, 0

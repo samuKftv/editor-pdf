@@ -1,0 +1,38 @@
+EDITOR PDF PARA MAC
+===================
+
+Instalación
+-----------
+1. Arrastra «Editor PDF» a la carpeta «Aplicaciones» (en esta misma ventana).
+2. Expulsa este disco.
+
+Primera vez que lo abres
+------------------------
+La aplicación no está firmada con un certificado de Apple, así que macOS
+avisa de que «no se puede verificar el desarrollador» y no la abre.
+Solo hay que autorizarla una vez:
+
+1. Abre Editor PDF desde Aplicaciones. Aparecerá el aviso: pulsa «Aceptar»
+   (o «Listo»).
+2. Ve a  Ajustes del Sistema → Privacidad y seguridad.
+3. Abajo verás «Se ha bloqueado el uso de "Editor PDF"…»: pulsa
+   «Abrir igualmente» y confirma con tu contraseña o Touch ID.
+
+A partir de ahí se abre normalmente.
+
+Si macOS dice que la aplicación «está dañada», abre la aplicación Terminal,
+pega esta línea y pulsa Intro:
+
+    xattr -dr com.apple.quarantine "/Applications/Editor PDF.app"
+
+Requisitos
+----------
+- Mac con chip Apple (M1, M2, M3, M4…).
+- macOS 14 Sonoma o posterior.
+- Para convertir Word, Excel o PowerPoint a PDF hace falta LibreOffice
+  (gratuito, libreoffice.org). Todo lo demás funciona sin instalar nada.
+
+Atajos de teclado
+-----------------
+Los mismos que en Windows, cambiando Ctrl por ⌘ (Cmd). Por ejemplo:
+⌘S guardar, ⌘Z deshacer, ⌘F buscar.

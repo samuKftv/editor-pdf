@@ -6,6 +6,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QToolButton, QWidget
 
 from .. import icons
+from ..platform import kb
 
 
 class FloatingBar(QFrame):
@@ -39,7 +40,7 @@ class FloatingBar(QFrame):
                    text: str = "") -> QToolButton:
         b = QToolButton()
         b.setObjectName("FloatButton")
-        b.setToolTip(tip)
+        b.setToolTip(kb(tip))
         b.setFocusPolicy(Qt.NoFocus)
         b.setCursor(Qt.PointingHandCursor)
         b.setCheckable(checkable)

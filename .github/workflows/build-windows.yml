@@ -100,6 +100,8 @@ jobs:
             También tienes la versión portable en ZIP: descomprímela y ejecuta `EditorPDF.exe`, sin instalar nada.
 
             Windows SmartScreen puede avisar porque el instalador no está firmado: pulsa «Más información» → «Ejecutar de todas formas».
+
+            **Mac** (chip Apple, macOS 14 o posterior): `EditorPDF-${{ steps.version.outputs.value }}-mac.dmg` (aparece unos minutos después). Dentro del disco hay un archivo «LÉEME» que explica cómo abrirla la primera vez.
           files: |
             dist/instalador/*.exe
             dist/portable/*.zip

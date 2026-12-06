@@ -5,7 +5,7 @@ import json
 import os
 import sys
 
-from PySide6.QtCore import QByteArray, QLibraryInfo, QLocale, Qt, QTimer, QTranslator
+from PySide6.QtCore import QByteArray, QEvent, QLibraryInfo, QLocale, QObject, Qt, QTimer, QTranslator
 from PySide6.QtGui import QFont, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
@@ -77,6 +77,34 @@ def _install_spanish(app: QApplication):
                 break
 
 
+class FileOpenFilter(QObject):
+    """macOS entrega los archivos abiertos desde Finder (doble clic, «Abrir con») como eventos, no como argumentos.
+    Se guardan hasta que la ventana está lista."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.pending: list[str] = []
+        self.handler = None
+        app.installEventFilter(self)
+
+    def set_handler(self, handler):
+        self.handler = handler
+        if self.pending:
+            paths, self.pending = self.pending, []
+            handler(paths)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.FileOpen:
+            path = ev.file()
+            if path:
+                if self.handler is not None:
+                    self.handler([path])
+                else:
+                    self.pending.append(path)
+            return True
+        return False
+
+
 def _files_from_argv(argv: list[str]) -> list[str]:
     return [os.path.abspath(a) for a in argv[1:] if not a.startswith("-") and os.path.exists(a)]
 
@@ -105,6 +133,7 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationDisplayName(APP_NAME)
     app.setOrganizationName(ORG_NAME)
     app.setApplicationVersion(__version__)
+    file_events = FileOpenFilter(app) if sys.platform == "darwin" else None
     icon_path = resource_path("icons", "app.ico" if sys.platform.startswith("win") else "app.png")
     if os.path.isfile(icon_path):
         app.setWindowIcon(QIcon(icon_path))
@@ -134,6 +163,11 @@ def main(argv: list[str] | None = None) -> int:
 
     single = SingleInstance(open_files)  # noqa: F841  (debe vivir mientras dure la app)
     win.show()
+    if file_events is not None:
+        if file_events.pending:
+            files = files + file_events.pending
+            file_events.pending = []
+        QTimer.singleShot(0, lambda: file_events.set_handler(open_files))
     if files:
         QTimer.singleShot(0, lambda: open_files(files))
     else:

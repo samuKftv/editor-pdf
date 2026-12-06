@@ -6,6 +6,8 @@ pyHanko==0.38.2
 pyhanko-certvalidator==0.33.0
 cryptography==51.0.0
 pdf2docx==0.5.13
-opencv-python-headless==5.1.0.95
+opencv-python-headless==5.1.0.95; sys_platform != "darwin"
+# en Mac, la 5.1 exige macOS 15: se usa la 5.0 para que funcione desde macOS 14
+opencv-python-headless==5.0.0.93; sys_platform == "darwin"
 openpyxl==3.1.5
 spylls==0.1.7

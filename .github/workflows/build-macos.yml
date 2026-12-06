@@ -1,0 +1,96 @@
+name: Compilar para Mac
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    # Mac con chip Apple (M1 o posterior). PyMuPDF no publica paquetes para Mac con Intel.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Descargar datos de OCR (español e inglés)
+        run: python packaging/get_tessdata.py spa eng
+
+      - name: Pruebas
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q tests
+
+      - name: Versión
+        id: version
+        run: |
+          v=$(python -c "import re;print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('editorpdf/__init__.py', encoding='utf-8').read()).group(1))")
+          if [ "${{ github.ref_type }}" = "tag" ]; then v="${GITHUB_REF_NAME#v}"; fi
+          echo "value=$v" >> "$GITHUB_OUTPUT"
+          echo "Versión: $v"
+
+      - name: Compilar con PyInstaller
+        run: pyinstaller --noconfirm packaging/editor-pdf.spec
+
+      - name: Firmar (firma local, sin certificado de Apple)
+        run: |
+          codesign --force --deep --sign - dist/EditorPDF.app
+          codesign --verify --deep --strict --verbose=2 dist/EditorPDF.app
+
+      - name: Autocomprobación de la aplicación
+        run: |
+          out="$PWD/autocomprobacion.txt"
+          set +e
+          dist/EditorPDF.app/Contents/MacOS/EditorPDF --self-test="$out"
+          code=$?
+          set -e
+          if [ -f "$out" ]; then cat "$out"; else echo "No se generó el informe"; fi
+          if [ $code -ne 0 ]; then echo "La autocomprobación falló (código $code)"; exit 1; fi
+
+      - name: Crear imagen de disco (DMG)
+        run: |
+          v="${{ steps.version.outputs.value }}"
+          mkdir -p dist/dmg dist/mac
+          cp -R dist/EditorPDF.app "dist/dmg/Editor PDF.app"
+          ln -s /Applications dist/dmg/Aplicaciones
+          cp packaging/LEEME-mac.txt "dist/dmg/LÉEME - cómo abrirlo.txt"
+          for i in 1 2 3 4; do
+            hdiutil create -volname "Editor PDF" -srcfolder dist/dmg -ov -format UDZO \
+              "dist/mac/EditorPDF-$v-mac.dmg" && break
+            echo "hdiutil falló; reintento $i"; sleep 10
+          done
+          test -f "dist/mac/EditorPDF-$v-mac.dmg"
+          ls -la dist/mac
+
+      - name: Subir DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: EditorPDF-${{ steps.version.outputs.value }}-mac
+          path: dist/mac/*.dmg
+          if-no-files-found: error
+
+      - name: Añadir a la versión publicada (release)
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/mac/*.dmg

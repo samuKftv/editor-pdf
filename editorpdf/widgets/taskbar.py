@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QMenu,
                                QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
 from .. import icons
+from ..platform import kb
 
 TASK_ICON = QSize(40, 40)
 NAV_ICON = QSize(28, 28)
@@ -343,5 +344,5 @@ class TaskArea(QWidget):
         self.pages.setCurrentIndex(idx)
 
     def set_hint(self, text: str):
-        self.hint_text.setText(text)
+        self.hint_text.setText(kb(text))
         self.hint_bar.setVisible(bool(text))

@@ -6,6 +6,7 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
                                QWidget)
 
+from ..platform import kb
 from ..theme import BRAND_TEAL
 
 
@@ -81,7 +82,7 @@ class TourOverlay(QWidget):
         _t, title, text = self.steps[self.i]
         self.step_label.setText(f"Paso {self.i + 1} de {len(self.steps)}")
         self.title.setText(title)
-        self.text.setText(text)
+        self.text.setText(kb(text))
         self.prev_btn.setVisible(self.i > 0)
         self.next_btn.setText("¡Empezar!" if self.i == len(self.steps) - 1 else "Siguiente")
         self._place()

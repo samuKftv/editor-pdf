@@ -1,4 +1,4 @@
-"""Genera resources/icons/app.ico y app.png (ejecutar con: python packaging/make_icon.py)."""
+"""Genera resources/icons/app.ico, app.icns (Mac) y app.png (ejecutar con: python packaging/make_icon.py)."""
 import os
 import struct
 import sys
@@ -95,6 +95,29 @@ def png_bytes(img: QImage) -> bytes:
     return bytes(ba)
 
 
+def write_icns(path: str):
+    """Icono de macOS (.icns) con imágenes PNG, de 16 a 1024 px."""
+    types = [(b"icp4", 16), (b"icp5", 32), (b"icp6", 64), (b"ic07", 128), (b"ic08", 256), (b"ic09", 512),
+             (b"ic10", 1024), (b"ic11", 32), (b"ic12", 64), (b"ic13", 256), (b"ic14", 512)]
+    cache: dict[int, bytes] = {}
+    body = b""
+    for ostype, sz in types:
+        if sz not in cache:
+            # en macOS el dibujo ocupa ~80 % del lienzo (cuadrícula de iconos de Apple)
+            img = QImage(sz, sz, QImage.Format_ARGB32)
+            img.fill(Qt.transparent)
+            inner = max(1, round(sz * 0.86))
+            p = QPainter(img)
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            off = (sz - inner) // 2
+            p.drawImage(QRectF(off, off, inner, inner), render(max(inner, 64)))
+            p.end()
+            cache[sz] = png_bytes(img)
+        body += ostype + struct.pack(">I", 8 + len(cache[sz])) + cache[sz]
+    with open(path, "wb") as fh:
+        fh.write(b"icns" + struct.pack(">I", 8 + len(body)) + body)
+
+
 def main():
     QGuiApplication(sys.argv)
     os.makedirs(OUT, exist_ok=True)
@@ -110,6 +133,7 @@ def main():
     with open(os.path.join(OUT, "app.ico"), "wb") as fh:
         fh.write(header + entries + b"".join(pngs))
     render(256).save(os.path.join(OUT, "app.png"))
+    write_icns(os.path.join(OUT, "app.icns"))
     render(512).save(os.path.join(HERE, "..", "docs", "icono.png")) if os.path.isdir(os.path.join(HERE, "..", "docs")) else None
     print("Iconos generados en", os.path.abspath(OUT))
 

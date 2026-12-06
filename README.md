@@ -5,12 +5,14 @@
 <h1 align="center">Editor PDF</h1>
 
 <p align="center">
-  Editor de PDF para Windows, completo y <b>100 % sin conexión</b>: anota, edita, organiza, rellena, firma y convierte tus documentos sin subir nada a internet.
+  Editor de PDF para Windows y Mac, completo y <b>100 % sin conexión</b>: anota, edita, organiza, rellena, firma y convierte tus documentos sin subir nada a internet.
 </p>
 
 ---
 
 ## Descargar e instalar
+
+### Windows
 
 1. Entra en la sección **[Releases](../../releases/latest)** del repositorio.
 2. Descarga `EditorPDF-x.y.z-instalador.exe` y ejecútalo.
@@ -19,6 +21,15 @@
 3. ¿Prefieres no instalar nada? Descarga `EditorPDF-x.y.z-portable.zip`, descomprímelo y ejecuta `EditorPDF.exe`.
 
 Requisitos: Windows 10 u 11 de 64 bits. No necesita conexión a internet ni cuentas de usuario.
+
+### Mac
+
+1. En **[Releases](../../releases/latest)** descarga `EditorPDF-x.y.z-mac.dmg` y ábrelo.
+2. Arrastra **Editor PDF** a la carpeta **Aplicaciones**.
+3. La primera vez macOS avisa de que no puede verificar el desarrollador (la aplicación no está firmada con un certificado de Apple). Ábrela una vez, cierra el aviso y ve a **Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente**. Solo hay que hacerlo una vez.
+   - Si dice que la aplicación «está dañada», ejecuta en Terminal: `xattr -dr com.apple.quarantine "/Applications/Editor PDF.app"`
+
+Requisitos: Mac con chip Apple (M1 o posterior) y macOS 14 Sonoma o posterior. Los atajos son los mismos cambiando Ctrl por ⌘ y Alt por ⌥; se puede pellizcar el trackpad para hacer zoom. Para convertir Word, Excel o PowerPoint a PDF hace falta [LibreOffice](https://www.libreoffice.org) (gratuito).
 
 ## Funciones
 
@@ -75,6 +86,8 @@ Requisitos: Windows 10 u 11 de 64 bits. No necesita conexión a internet ni cuen
 
 ## Atajos de teclado
 
+En Mac, Ctrl es ⌘ (Cmd) y Alt es ⌥ (Opción).
+
 | Acción | Atajo |
 | --- | --- |
 | Abrir / Guardar / Guardar como | Ctrl+O / Ctrl+S / Ctrl+Mayús+S |
@@ -118,9 +131,15 @@ pyinstaller --noconfirm packaging/editor-pdf.spec
 "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging\installer.iss
 ```
 
+Generar la aplicación de Mac (en un Mac con chip Apple):
+
+```bash
+pyinstaller --noconfirm packaging/editor-pdf.spec   # crea dist/EditorPDF.app
+```
+
 ### Compilación automática
 
-Cada cambio en `main` se compila en GitHub Actions (pestaña **Actions**), que ejecuta las pruebas, genera el ejecutable, comprueba que arranca y crea el instalador y la versión portable.
+Cada cambio en `main` se compila en GitHub Actions (pestaña **Actions**) para Windows y para Mac: se ejecutan las pruebas, se genera la aplicación, se comprueba que arranca y se crean el instalador y la versión portable de Windows y la imagen de disco (`.dmg`) de Mac.
 Para publicar una versión nueva, actualiza `__version__` en `editorpdf/__init__.py` y crea una etiqueta:
 
 ```bash

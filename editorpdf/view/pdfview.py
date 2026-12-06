@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import pymupdf as fitz
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QImage, QPainter, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import QFrame, QGraphicsItem, QGraphicsProxyWidget, QGraphicsScene, QGraphicsView
 
@@ -348,6 +348,14 @@ class PdfView(QGraphicsView):
             event.accept()
             return
         super().wheelEvent(event)
+
+    def viewportEvent(self, event):
+        # pellizcar en el trackpad (Mac, y Windows con panel de precisión) para acercar o alejar
+        if event.type() == QEvent.NativeGesture and event.gestureType() == Qt.ZoomNativeGesture:
+            self.set_zoom(self.zoom * (1.0 + event.value()), anchor_viewport=event.position())
+            event.accept()
+            return True
+        return super().viewportEvent(event)
 
     # ------------------------------------------------------------------ navegación
     def _page_scroll_fraction(self) -> float:

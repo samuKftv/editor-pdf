@@ -1,5 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
 # Compilación con PyInstaller:  pyinstaller --noconfirm packaging/editor-pdf.spec
+# En Windows genera dist/EditorPDF/EditorPDF.exe; en macOS, además, dist/EditorPDF.app.
 import os
 import re
 import sys
@@ -77,7 +78,35 @@ exe = EXE(
     strip=False,
     upx=False,
     console=False,
-    icon=os.path.join(ROOT, "resources", "icons", "app.ico"),
+    icon=os.path.join(ROOT, "resources", "icons", "app.ico" if sys.platform.startswith("win") else "app.icns"),
     version=version_file,
+    argv_emulation=False,
 )
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="EditorPDF")
+
+if sys.platform == "darwin":
+    app = BUNDLE(
+        coll,
+        name="EditorPDF.app",
+        icon=os.path.join(ROOT, "resources", "icons", "app.icns"),
+        bundle_identifier="io.github.samukftv.editorpdf",
+        version=VERSION,
+        info_plist={
+            "CFBundleName": "Editor PDF",
+            "CFBundleDisplayName": "Editor PDF",
+            "CFBundleShortVersionString": VERSION,
+            "CFBundleVersion": VERSION,
+            "CFBundleDevelopmentRegion": "es",
+            "LSApplicationCategoryType": "public.app-category.productivity",
+            "LSMinimumSystemVersion": "14.0",
+            "NSHighResolutionCapable": True,
+            "NSRequiresAquaSystemAppearance": False,
+            "NSHumanReadableCopyright": "Licencia GNU AGPL v3",
+            "CFBundleDocumentTypes": [{
+                "CFBundleTypeName": "Documento PDF",
+                "CFBundleTypeRole": "Editor",
+                "LSHandlerRank": "Alternate",
+                "LSItemContentTypes": ["com.adobe.pdf"],
+            }],
+        },
+    )

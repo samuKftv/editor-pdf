@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHB
                                QPushButton, QScrollArea, QSlider, QToolButton, QVBoxLayout, QWidget)
 
 from .. import icons
+from ..platform import kb
 from ..ops.fonts import GENERIC_MONO, GENERIC_SANS, GENERIC_SERIF, PREFERRED_FAMILIES, SYSTEM_FONTS
 from ..toolstyle import rgb_to_hex
 from .colorbutton import ColorButton
@@ -115,7 +116,7 @@ class PropertiesPanel(QWidget):
         self._editor = None
 
     def _hint(self, text: str):
-        lab = QLabel(text)
+        lab = QLabel(kb(text))
         lab.setObjectName("Hint")
         lab.setWordWrap(True)
         self.body_lay.addWidget(lab)
@@ -306,15 +307,15 @@ class PropertiesPanel(QWidget):
         bold = QToolButton()
         icons.bind(bold, "format-bold")
         bold.setCheckable(True)
-        bold.setToolTip("Negrita (Ctrl+B)")
+        bold.setToolTip(kb("Negrita (Ctrl+B)"))
         italic = QToolButton()
         icons.bind(italic, "format-italic")
         italic.setCheckable(True)
-        italic.setToolTip("Cursiva (Ctrl+I)")
+        italic.setToolTip(kb("Cursiva (Ctrl+I)"))
         under = QToolButton()
         icons.bind(under, "format-underline")
         under.setCheckable(True)
-        under.setToolTip("Subrayado (Ctrl+U)")
+        under.setToolTip(kb("Subrayado (Ctrl+U)"))
         color = ColorButton(editor.currentCharFormat().foreground().color().name())
         for b in (bold, italic, under):
             b.setAutoRaise(True)

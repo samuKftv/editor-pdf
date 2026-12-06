@@ -154,6 +154,9 @@ def _find_soffice() -> str | None:
         for base in (os.environ.get("ProgramFiles", r"C:\Program Files"),
                      os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")):
             cands.append(os.path.join(base, "LibreOffice", "program", "soffice.exe"))
+    elif sys.platform == "darwin":
+        for base in ("/Applications", os.path.expanduser("~/Applications")):
+            cands.append(os.path.join(base, "LibreOffice.app", "Contents", "MacOS", "soffice"))
     for c in cands:
         if c and os.path.isfile(c):
             return c
@@ -193,6 +196,9 @@ if ($ext -in '.doc','.docx','.rtf','.odt','.txt') {
 def office_to_pdf(path: str, out_path: str):
     engine = office_available()
     if engine is None:
+        if sys.platform == "darwin":
+            raise ConvertError("Para convertir documentos de Office en Mac necesitas tener instalado LibreOffice "
+                               "(gratuito, libreoffice.org) en la carpeta Aplicaciones.")
         raise ConvertError("Para convertir documentos de Office necesitas tener instalado Microsoft Office "
                            "o LibreOffice.")
     flags = 0x08000000 if sys.platform.startswith("win") else 0  # CREATE_NO_WINDOW
